@@ -531,10 +531,12 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
     expect(codigo).toBe(0);
     expect(salida[0]).toMatch(/^Limpieza de datos de prueba · base de datos: creafacil_test en /);
     expect(salida).toContain('Clientes de prueba encontrados: 3 (newman: 2, antiguos: 1)');
-    expect(salida.at(-1)).toBe(
+    expect(salida).toContain(
       'Borrados: 3 usuarios, 1 cotizaciones, 1 solicitudes, 1 pedidos, 1 cambios de estado, ' +
         '0 servicios, 0 fotos (0 archivos), 1 categorías y 1 materiales.',
     );
+    // Después, las versiones de prueba de la configuración de precios (aquí no hay ninguna).
+    expect(salida.at(-1)).toBe('Borradas: 0 versiones de prueba de la configuración de precios.');
     expect(await existentes()).toEqual(INTACTAS.map((u) => u.email).sort());
   });
 });
