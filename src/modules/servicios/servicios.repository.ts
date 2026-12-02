@@ -5,11 +5,12 @@ import {
 } from '../../shared/database/errores-prisma.js';
 import type { PrismaClient } from '../../shared/database/prisma.js';
 import { escaparLike } from '../../shared/utils/consultas.js';
+import { MATERIAL_DE_RECETA } from './receta.js';
 
 /**
- * Acceso a datos de los servicios del catálogo (RF-22, RF-04, RF-05; RNF-07).
+ * Acceso a datos de los servicios del catálogo (RF-22, RF-04, RF-05, RF-08; RNF-07).
  * No hay borrado: los servicios solo se desactivan (decisión de la Fase 2).
- * Precios Decimal → texto «x.xx» (`toFixed(2)`), igual que los materiales.
+ * Decimales (precio, horas, cantidades) → texto «x.xx» (`toFixed(2)`), igual que los materiales.
  */
 
 export interface FotoGuardada {
@@ -32,6 +33,14 @@ export interface MaterialHabitual {
   readonly nombre: string;
   readonly unidad: string;
   readonly activo: boolean;
+  /** Receta (RF-08): cantidad referencial en texto «2.50», o null si no la tiene. */
+  readonly cantidadReferencial: string | null;
+}
+
+/** Material de la receta tal como llega validado (cantidad en texto «x.xx» o null). */
+export interface MaterialDeReceta {
+  readonly materialId: string;
+  readonly cantidadReferencial: string | null;
 }
 
 export interface ServicioResumenGuardado {
@@ -43,6 +52,10 @@ export interface ServicioResumenGuardado {
   /** Foto con orden 0 (o null si no tiene). */
   readonly portada: FotoGuardada | null;
   readonly numeroFotos: number;
+  /** Receta (RF-08): horas de mano de obra de referencia en texto «4.50», o null. */
+  readonly horasManoObraReferencia: string | null;
+  /** Materiales ACTIVOS con cantidad referencial > 0 (para la regla de «cotizable»). */
+  readonly materialesDeReceta: number;
   readonly creadoEn: Date;
   readonly actualizadoEn: Date;
 }
@@ -63,8 +76,14 @@ export interface DatosServicio {
   readonly dimensionesOrientativas?: string | null | undefined;
   readonly observaciones?: string | null | undefined;
   readonly precioBaseReferencial?: string | null | undefined;
-  /** Si viene, REEMPLAZA la lista de materiales habituales. */
+  readonly horasManoObraReferencia?: string | null | undefined;
+  /**
+   * Si viene, REEMPLAZA la lista de materiales habituales, pero los que siguen CONSERVAN su
+   * cantidad referencial (contrato de la 2.2). No puede venir junto con `materiales`.
+   */
   readonly materialIds?: readonly string[] | undefined;
+  /** Si viene, REEMPLAZA la lista de materiales Y sus cantidades (receta, RF-08). */
+  readonly materiales?: readonly MaterialDeReceta[] | undefined;
   readonly activo?: boolean | undefined;
 }
 
@@ -107,10 +126,14 @@ const SELECCION_RESUMEN = {
   nombre: true,
   activo: true,
   precioBaseReferencial: true,
+  horasManoObraReferencia: true,
   createdAt: true,
   updatedAt: true,
   categoria: { select: { id: true, nombre: true, activa: true } },
-  _count: { select: { imagenes: true } },
+  // Recuento filtrado: solo los materiales que cuentan para la receta (activos y con cantidad > 0).
+  _count: {
+    select: { imagenes: true, materialesHabituales: { where: MATERIAL_DE_RECETA } },
+  },
 } as const;
 
 const SELECCION_FICHA = {
@@ -120,20 +143,27 @@ const SELECCION_FICHA = {
   observaciones: true,
   imagenes: { select: SELECCION_FOTO, orderBy: ORDEN_FOTOS },
   materialesHabituales: {
-    select: { material: { select: { id: true, nombre: true, unidad: true, activo: true } } },
+    select: {
+      cantidadReferencial: true,
+      material: { select: { id: true, nombre: true, unidad: true, activo: true } },
+    },
     orderBy: { material: { nombre: 'asc' as const } },
   },
 } as const;
+
+type Decimal = { toFixed(decimales: number): string };
+const aTexto = (valor: Decimal | null) => valor?.toFixed(2) ?? null;
 
 interface FilaResumen {
   id: string;
   nombre: string;
   activo: boolean;
-  precioBaseReferencial: { toFixed(decimales: number): string } | null;
+  precioBaseReferencial: Decimal | null;
+  horasManoObraReferencia: Decimal | null;
   createdAt: Date;
   updatedAt: Date;
   categoria: CategoriaResumen;
-  _count: { imagenes: number };
+  _count: { imagenes: number; materialesHabituales: number };
 }
 
 interface FilaFicha extends FilaResumen {
@@ -141,7 +171,10 @@ interface FilaFicha extends FilaResumen {
   dimensionesOrientativas: string | null;
   observaciones: string | null;
   imagenes: FotoGuardada[];
-  materialesHabituales: { material: MaterialHabitual }[];
+  materialesHabituales: {
+    cantidadReferencial: Decimal | null;
+    material: Omit<MaterialHabitual, 'cantidadReferencial'>;
+  }[];
 }
 
 function mapearResumen(fila: FilaResumen, portada: FotoGuardada | null): ServicioResumenGuardado {
@@ -150,9 +183,11 @@ function mapearResumen(fila: FilaResumen, portada: FotoGuardada | null): Servici
     nombre: fila.nombre,
     categoria: fila.categoria,
     activo: fila.activo,
-    precioBaseReferencial: fila.precioBaseReferencial?.toFixed(2) ?? null,
+    precioBaseReferencial: aTexto(fila.precioBaseReferencial),
     portada,
     numeroFotos: fila._count.imagenes,
+    horasManoObraReferencia: aTexto(fila.horasManoObraReferencia),
+    materialesDeReceta: fila._count.materialesHabituales,
     creadoEn: fila.createdAt,
     actualizadoEn: fila.updatedAt,
   };
@@ -164,14 +199,49 @@ export function mapearServicio(fila: FilaFicha): ServicioGuardado {
     descripcion: fila.descripcion,
     dimensionesOrientativas: fila.dimensionesOrientativas,
     observaciones: fila.observaciones,
-    materiales: fila.materialesHabituales.map(({ material }) => material),
+    materiales: fila.materialesHabituales.map(({ material, cantidadReferencial }) => ({
+      ...material,
+      cantidadReferencial: aTexto(cantidadReferencial),
+    })),
     fotos: fila.imagenes,
   };
 }
 
-/** Campos escalares para Prisma (sin `materialIds`, que va como relación). */
-function datosEscalares({ materialIds: _materialIds, ...datos }: DatosServicio) {
+/** Campos escalares para Prisma (sin `materialIds` ni `materiales`, que van como relación). */
+function datosEscalares({ materialIds: _ids, materiales: _materiales, ...datos }: DatosServicio) {
   return sinIndefinidos(datos);
+}
+
+/** Filas de `servicios_materiales`: con cantidad (`materiales`) o sin ella (`materialIds`). */
+function filasMateriales({ materialIds, materiales }: DatosServicio): MaterialDeReceta[] {
+  if (materiales !== undefined) {
+    return materiales.map(({ materialId, cantidadReferencial }) => ({
+      materialId,
+      cantidadReferencial,
+    }));
+  }
+  return (materialIds ?? []).map((materialId) => ({ materialId, cantidadReferencial: null }));
+}
+
+/**
+ * Escritura de la relación al EDITAR (Prisma la hace en la misma transacción que el update):
+ * - `materiales`: reemplazo completo de la lista y de las cantidades.
+ * - `materialIds`: se quitan los que ya no están y se añaden los nuevos SIN tocar las cantidades
+ *   de los que siguen (`skipDuplicates`), como pide el contrato de la 2.2.
+ */
+function edicionMateriales(datos: DatosServicio) {
+  if (datos.materiales !== undefined) {
+    return { materialesHabituales: { deleteMany: {}, create: filasMateriales(datos) } };
+  }
+  if (datos.materialIds !== undefined) {
+    return {
+      materialesHabituales: {
+        deleteMany: { materialId: { notIn: [...datos.materialIds] } },
+        createMany: { data: filasMateriales(datos), skipDuplicates: true },
+      },
+    };
+  }
+  return {};
 }
 
 export function crearServiciosRepository(prisma: PrismaClient): ServiciosRepository {
@@ -236,9 +306,7 @@ export function crearServiciosRepository(prisma: PrismaClient): ServiciosReposit
               ...datosEscalares(datos),
               categoriaId: datos.categoriaId,
               nombre: datos.nombre,
-              materialesHabituales: {
-                create: (datos.materialIds ?? []).map((materialId) => ({ materialId })),
-              },
+              materialesHabituales: { create: filasMateriales(datos) },
             },
             select: SELECCION_FICHA,
           }),
@@ -250,18 +318,7 @@ export function crearServiciosRepository(prisma: PrismaClient): ServiciosReposit
         mapearServicio(
           await prisma.servicio.update({
             where: { id },
-            data: {
-              ...datosEscalares(datos),
-              ...(datos.materialIds === undefined
-                ? {}
-                : {
-                    // Reemplazo completo en la misma escritura (Prisma lo hace en una transacción).
-                    materialesHabituales: {
-                      deleteMany: {},
-                      create: datos.materialIds.map((materialId) => ({ materialId })),
-                    },
-                  }),
-            },
+            data: { ...datosEscalares(datos), ...edicionMateriales(datos) },
             select: SELECCION_FICHA,
           }),
         ),

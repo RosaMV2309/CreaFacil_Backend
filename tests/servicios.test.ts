@@ -40,6 +40,7 @@ import {
   esquemasCrearServicio,
   esquemasListarServicios,
   esquemasOrdenarFotos,
+  MENSAJE_MATERIALES_Y_IDS,
 } from '../src/modules/servicios/servicios.schemas.js';
 import {
   crearServiciosService,
@@ -324,6 +325,77 @@ describe('validación de los servicios (Zod)', () => {
     expect(patch.parse({ activo: false })).toEqual({ activo: false });
   });
 
+  describe('receta (RF-08): horas y materiales con cantidad', () => {
+    const patch = esquemasActualizarServicio.body;
+
+    it('horasManoObraReferencia: texto o número, 2 decimales, null la borra', () => {
+      expect(patch.parse({ horasManoObraReferencia: 4.5 })).toEqual({
+        horasManoObraReferencia: '4.50',
+      });
+      expect(patch.parse({ horasManoObraReferencia: ' 999.99 ' })).toEqual({
+        horasManoObraReferencia: '999.99',
+      });
+      expect(patch.parse({ horasManoObraReferencia: null })).toEqual({
+        horasManoObraReferencia: null,
+      });
+    });
+
+    it.each([0, '0.00', -1, 1000, '1.234', '1,5', 0.1 + 0.2, true])(
+      'horasManoObraReferencia %j → 400',
+      (horas) => {
+        const resultado = patch.safeParse({ horasManoObraReferencia: horas });
+        expect(resultado.error?.issues[0]?.path).toEqual(['horasManoObraReferencia']);
+        expect(resultado.error?.issues[0]?.message).toMatch(/^El número de horas de mano de obra/);
+      },
+    );
+
+    it('materiales: cantidad en texto «x.xx»; null u omitida = sin cantidad', () => {
+      expect(
+        crear.parse({
+          categoriaId: ID,
+          nombre: 'Ab',
+          materiales: [
+            { materialId: ID, cantidadReferencial: 2 },
+            { materialId: ID2, cantidadReferencial: null },
+            { materialId: UUID_FIJO },
+          ],
+        }).materiales,
+      ).toEqual([
+        { materialId: ID, cantidadReferencial: '2.00' },
+        { materialId: ID2, cantidadReferencial: null },
+        { materialId: UUID_FIJO, cantidadReferencial: null },
+      ]);
+      expect(patch.parse({ materiales: [] })).toEqual({ materiales: [] });
+    });
+
+    it.each([
+      [[{ materialId: ID, cantidadReferencial: 0 }], 'materiales.0.cantidadReferencial'],
+      [[{ materialId: ID, cantidadReferencial: '100000' }], 'materiales.0.cantidadReferencial'],
+      [[{ materialId: ID, cantidadReferencial: 1.005 }], 'materiales.0.cantidadReferencial'],
+      [[{ materialId: 'x' }], 'materiales.0.materialId'],
+      [[{ cantidadReferencial: 1 }], 'materiales.0.materialId'],
+      [[{ materialId: ID, precio: 1 }], 'materiales.0'],
+      [['texto'], 'materiales.0'],
+      [ID, 'materiales'],
+      [[{ materialId: ID }, { materialId: ID, cantidadReferencial: 1 }], 'materiales'],
+      [Array.from({ length: 51 }, () => ({ materialId: ID })), 'materiales'],
+    ])('materiales %j → 400 en %s', (lista, campo) => {
+      const resultado = patch.safeParse({ materiales: lista });
+      expect(resultado.success).toBe(false);
+      expect(resultado.error?.issues.map((issue) => issue.path.join('.'))).toContain(campo);
+    });
+
+    it('materialIds y materiales a la vez → 400 en «materiales» (POST y PATCH)', () => {
+      const cuerpo = { materialIds: [ID], materiales: [{ materialId: ID }] };
+      for (const esquema of [patch, crear]) {
+        const resultado = esquema.safeParse({ categoriaId: ID, nombre: 'Ab', ...cuerpo });
+        expect(resultado.error?.issues).toEqual([
+          expect.objectContaining({ path: ['materiales'], message: MENSAJE_MATERIALES_Y_IDS }),
+        ]);
+      }
+    });
+  });
+
   it('listado: categoriaId UUID y activo true|false', () => {
     const query = esquemasListarServicios.query;
     expect(query.parse({ categoriaId: ID, activo: 'false', q: ' mural ' })).toEqual({
@@ -374,6 +446,8 @@ function servicioGuardado(cambios: Partial<ServicioGuardado> = {}): ServicioGuar
     precioBaseReferencial: null,
     portada: null,
     numeroFotos: 0,
+    horasManoObraReferencia: null,
+    materialesDeReceta: 0,
     creadoEn: FECHA,
     actualizadoEn: FECHA,
     descripcion: null,
@@ -509,13 +583,80 @@ describe('reglas de los servicios (repositorio falso)', () => {
       obtener: () =>
         Promise.resolve(
           servicioGuardado({
-            materiales: [{ id: ID, nombre: 'Viejo', unidad: 'u', activo: false }],
+            materiales: [
+              { id: ID, nombre: 'Viejo', unidad: 'u', activo: false, cantidadReferencial: null },
+            ],
           }),
         ),
       buscarMateriales: () => Promise.resolve([material(ID, false), material(ID2, true)]),
     });
     await crearServiciosService(repo, almacenamiento).actualizar(ID, { materialIds: [ID, ID2] });
     expect(repo.actualizar).toHaveBeenCalledWith(ID, { materialIds: [ID, ID2] });
+  });
+
+  it('receta: los errores de materiales señalan «materiales» si llegó ese campo', async () => {
+    const error = await errorDe(
+      crearServiciosService(
+        repoServicios({ buscarMateriales: () => Promise.resolve([material(ID, false)]) }),
+        almacenamiento,
+      ).crear({
+        categoriaId: ID2,
+        nombre: 'Mural',
+        materiales: [
+          { materialId: ID, cantidadReferencial: '1.00' },
+          { materialId: ID2, cantidadReferencial: null },
+        ],
+      }),
+    );
+    expect(error.detalles).toEqual([
+      { campo: 'materiales', ubicacion: 'body', mensaje: `No existen estos materiales: ${ID2}.` },
+    ]);
+    const inactivo = await errorDe(
+      crearServiciosService(
+        repoServicios({ buscarMateriales: () => Promise.resolve([material(ID, false)]) }),
+        almacenamiento,
+      ).actualizar(ID, { materiales: [{ materialId: ID, cantidadReferencial: '2.00' }] }),
+    );
+    expect(inactivo.detalles?.[0]?.campo).toBe('materiales');
+  });
+
+  it('receta: la ficha trae horas, cantidades y cotizable; el resumen solo cotizable', async () => {
+    const guardado = servicioGuardado({
+      horasManoObraReferencia: '4.50',
+      materialesDeReceta: 1,
+      materiales: [
+        { id: ID, nombre: 'Fomix', unidad: 'lámina', activo: true, cantidadReferencial: '3.00' },
+      ],
+    });
+    const servicio = crearServiciosService(
+      repoServicios({
+        obtener: () => Promise.resolve(guardado),
+        listar: () => Promise.resolve({ servicios: [guardado], total: 1 }),
+      }),
+      almacenamiento,
+    );
+    const ficha = await servicio.obtener(ID);
+    expect(ficha).toMatchObject({ horasManoObraReferencia: '4.50', cotizable: true });
+    expect(ficha.materiales[0]?.cantidadReferencial).toBe('3.00');
+    const { datos } = await servicio.listar({ pagina: 1, porPagina: 20 } as never);
+    expect(datos[0]?.cotizable).toBe(true);
+    expect(Object.keys(datos[0] ?? {})).not.toContain('horasManoObraReferencia');
+  });
+
+  it.each([
+    ['sin horas', null, 2, false],
+    ['horas a 0', '0.00', 2, false],
+    ['sin materiales de receta (sin cantidad o desactivados)', '4.50', 0, false],
+    ['horas y un material de receta', '0.01', 1, true],
+  ])('cotizable: %s → %s', async (_caso, horas, materialesDeReceta, esperado) => {
+    const servicio = crearServiciosService(
+      repoServicios({
+        obtener: () =>
+          Promise.resolve(servicioGuardado({ horasManoObraReferencia: horas, materialesDeReceta })),
+      }),
+      almacenamiento,
+    );
+    expect((await servicio.obtener(ID)).cotizable).toBe(esperado);
   });
 
   it('nombre duplicado en la categoría → 409 (comprobación previa y carrera con la BD)', async () => {

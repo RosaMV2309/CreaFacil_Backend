@@ -12,7 +12,7 @@ import {
   cuerpoEstricto,
   textoNormalizado,
 } from '../../shared/utils/esquemas.js';
-import { crearEsquemaPrecio } from '../../shared/utils/precio.js';
+import { crearEsquemaDecimal, crearEsquemaPrecio } from '../../shared/utils/precio.js';
 
 /**
  * Validación de entrada de la gestión de servicios del catálogo (RF-22, RF-04, RF-05; RNF-04).
@@ -43,9 +43,18 @@ function listaSinRepetidos(ids: readonly string[]): boolean {
   return new Set(ids).size === ids.length;
 }
 
+/** Máximo de horas de mano de obra de referencia (columna Decimal(8, 2)). */
+export const HORAS_MAXIMAS = '999.99';
+/** Máximo de la cantidad referencial de un material (columna Decimal(10, 2)). */
+export const CANTIDAD_MAXIMA = '99999.99';
+
+export const MENSAJE_MATERIALES_Y_IDS =
+  'Envía materialIds o materiales, no los dos: materiales lleva las cantidades de la receta ' +
+  '[{ materialId, cantidadReferencial }] y materialIds solo la lista de materiales';
+
 const CAMPOS =
   'categoriaId, nombre, descripcion, dimensionesOrientativas, observaciones, ' +
-  'precioBaseReferencial, materialIds y activo';
+  'precioBaseReferencial, horasManoObraReferencia, materialIds, materiales y activo';
 
 const categoriaId = z.uuid({
   error: (issue) =>
@@ -59,7 +68,11 @@ const dimensionesOrientativas = textoOpcional('Las dimensiones orientativas', DI
 const observaciones = textoOpcional('Las observaciones', OBSERVACIONES_MAX);
 /** Opcional; `null` lo quita. Mismo formato exacto que el precio de los materiales. */
 const precioBaseReferencial = crearEsquemaPrecio('El precio base referencial').nullable();
-/** Materiales habituales (RF-04): REEMPLAZA la lista completa. `[]` la vacía. */
+/**
+ * Materiales habituales (RF-04): REEMPLAZA la lista completa; `[]` la vacía. Los materiales que
+ * siguen en la lista CONSERVAN su cantidad referencial y los nuevos entran sin cantidad (para fijar
+ * cantidades se usa `materiales`). Es el contrato de la 2.2, que sigue funcionando igual.
+ */
 const materialIds = z
   .array(z.uuid({ error: 'Cada id de materialIds debe ser un UUID válido' }), {
     error: 'materialIds debe ser una lista de ids de materiales',
@@ -67,6 +80,61 @@ const materialIds = z
   .max(MAX_MATERIALES, `materialIds no puede tener más de ${MAX_MATERIALES} materiales`)
   .refine(listaSinRepetidos, 'materialIds no puede repetir materiales');
 const activo = z.boolean({ error: 'activo debe ser true o false' });
+
+/** Receta (RF-08): horas de mano de obra de referencia. `null` las borra. */
+const horasManoObraReferencia = crearEsquemaDecimal('El número de horas de mano de obra', {
+  maximo: HORAS_MAXIMAS,
+}).nullable();
+
+/**
+ * Receta (RF-08): materiales habituales CON su cantidad referencial. REEMPLAZA la lista completa
+ * (y sus cantidades); `[]` la vacía. `cantidadReferencial` null u omitida = sin cantidad.
+ */
+const materiales = z
+  .array(
+    z
+      .strictObject(
+        {
+          materialId: z.uuid({
+            error: (issue) =>
+              issue.input === undefined
+                ? 'Cada material necesita su materialId'
+                : 'materialId debe ser un UUID válido',
+          }),
+          cantidadReferencial: crearEsquemaDecimal('La cantidad referencial', {
+            maximo: CANTIDAD_MAXIMA,
+          })
+            .nullable()
+            .optional(),
+        },
+        {
+          error: (issue) =>
+            issue.code === 'unrecognized_keys'
+              ? 'Este campo no está permitido: solo materialId y cantidadReferencial'
+              : 'Cada material debe ser un objeto { materialId, cantidadReferencial }',
+        },
+      )
+      .transform(({ materialId, cantidadReferencial }) => ({
+        materialId,
+        cantidadReferencial: cantidadReferencial ?? null,
+      })),
+    { error: 'materiales debe ser una lista de { materialId, cantidadReferencial }' },
+  )
+  .max(MAX_MATERIALES, `materiales no puede tener más de ${MAX_MATERIALES} materiales`)
+  .refine(
+    (lista) => listaSinRepetidos(lista.map((material) => material.materialId)),
+    'materiales no puede repetir materiales',
+  );
+
+/** materialIds y materiales no pueden llegar juntos (no está claro cuál mandaría). */
+function sinMaterialesDuplicados(
+  datos: { materialIds?: unknown; materiales?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (datos.materialIds !== undefined && datos.materiales !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['materiales'], message: MENSAJE_MATERIALES_Y_IDS });
+  }
+}
 
 /** `POST /admin/servicios` */
 export const esquemasCrearServicio = {
@@ -79,11 +147,13 @@ export const esquemasCrearServicio = {
         dimensionesOrientativas: dimensionesOrientativas.optional(),
         observaciones: observaciones.optional(),
         precioBaseReferencial: precioBaseReferencial.optional(),
+        horasManoObraReferencia: horasManoObraReferencia.optional(),
         materialIds: materialIds.optional(),
+        materiales: materiales.optional(),
         activo: activo.optional(),
       },
       CAMPOS,
-    ),
+    ).superRefine(sinMaterialesDuplicados),
   ),
 };
 
@@ -99,11 +169,15 @@ export const esquemasActualizarServicio = {
         dimensionesOrientativas: dimensionesOrientativas.optional(),
         observaciones: observaciones.optional(),
         precioBaseReferencial: precioBaseReferencial.optional(),
+        horasManoObraReferencia: horasManoObraReferencia.optional(),
         materialIds: materialIds.optional(),
+        materiales: materiales.optional(),
         activo: activo.optional(),
       },
       CAMPOS,
-    ).refine(alMenosUnCampo, { message: `Envía al menos un campo para actualizar: ${CAMPOS}` }),
+    )
+      .refine(alMenosUnCampo, { message: `Envía al menos un campo para actualizar: ${CAMPOS}` })
+      .superRefine(sinMaterialesDuplicados),
   ),
 };
 
