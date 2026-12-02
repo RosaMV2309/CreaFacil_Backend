@@ -174,6 +174,8 @@ describe('catálogo público (integración)', () => {
             nombre: `${P}Abstracto sin foto`,
             portadaUrl: null,
             precioReferencial: null,
+            // Tiene horas pero ningún material de receta → «Se cotiza por WhatsApp».
+            cotizable: false,
           },
           {
             id: ids.mural,
@@ -182,6 +184,8 @@ describe('catálogo público (integración)', () => {
               /^http:\/\/archivos\.catalogo\.test\/.+-a\.png$/,
             ) as string,
             precioReferencial: { desde: '120.50', esReferencial: true },
+            // Horas 4.50 y un material activo con cantidad 2 (el desactivado no cuenta).
+            cotizable: true,
           },
         ],
       });
@@ -275,6 +279,7 @@ describe('catálogo público (integración)', () => {
           { url: 'https://externa.test/c.jpg' },
         ],
         precioReferencial: { desde: '120.50', esReferencial: true },
+        cotizable: true,
       });
       // La portada del catálogo es la primera foto de la ficha.
       const mural = propias(await catalogo())
@@ -304,8 +309,24 @@ describe('catálogo público (integración)', () => {
           materialesHabituales: [],
           precioReferencial: null,
           descripcion: null,
+          cotizable: false,
         },
       });
+    });
+
+    it('cotizable sigue a la receta: se apaga al desactivar su único material de receta', async () => {
+      const material = await prisma.material.findFirstOrThrow({
+        where: { nombre: `${P}Pintura acrílica` },
+      });
+      await prisma.material.update({ where: { id: material.id }, data: { activo: false } });
+      try {
+        const { servicio } = (await ficha(ids.mural)).body as { servicio: { cotizable: boolean } };
+        expect(servicio.cotizable).toBe(false);
+      } finally {
+        await prisma.material.update({ where: { id: material.id }, data: { activo: true } });
+      }
+      const { servicio } = (await ficha(ids.mural)).body as { servicio: { cotizable: boolean } };
+      expect(servicio.cotizable).toBe(true);
     });
 
     it('inactivo, de categoría inactiva o inexistente → el MISMO 404', async () => {

@@ -1,5 +1,6 @@
 import type { AlmacenamientoArchivos } from '../../shared/almacenamiento/almacenamiento.js';
 import { AppError } from '../../shared/errors/index.js';
+import { esCotizable } from '../servicios/receta.js';
 import { urlDeFoto } from '../servicios/servicios.service.js';
 import type {
   CatalogoRepository,
@@ -19,6 +20,8 @@ import type { FiltroCatalogo } from './catalogo.schemas.js';
  *   para no revelar si existe.
  * - RN-01: el precio base se publica como `precioReferencial: { desde, esReferencial: true }`;
  *   la app lo muestra como «Desde $X (referencial)». Sin precio → `null`.
+ * - Fase 3: `cotizable` (booleano) indica si el servicio se puede cotizar en la app. Si es false, la
+ *   app muestra «Se cotiza por WhatsApp». NO se publican las horas ni las cantidades de la receta.
  */
 
 export const MENSAJE_NO_DISPONIBLE = 'El servicio no existe o no está disponible.';
@@ -35,6 +38,8 @@ export interface ServicioCatalogoPublico {
   readonly nombre: string;
   readonly portadaUrl: string | null;
   readonly precioReferencial: PrecioReferencial | null;
+  /** true = se puede cotizar en la app; false = «Se cotiza por WhatsApp». */
+  readonly cotizable: boolean;
 }
 
 export interface CategoriaCatalogoPublica {
@@ -58,6 +63,8 @@ export interface FichaPublica {
   readonly materialesHabituales: string[];
   readonly fotos: { readonly url: string }[];
   readonly precioReferencial: PrecioReferencial | null;
+  /** true = se puede cotizar en la app; false = «Se cotiza por WhatsApp». */
+  readonly cotizable: boolean;
 }
 
 export interface CatalogoService {
@@ -83,6 +90,7 @@ export function categoriaAPublica(
       nombre: servicio.nombre,
       portadaUrl: servicio.portada ? urlDeFoto(servicio.portada, almacenamiento) : null,
       precioReferencial: aPrecioReferencial(servicio.precioBaseReferencial),
+      cotizable: esCotizable(servicio.horasManoObraReferencia, servicio.materialesDeReceta),
     })),
   };
 }
@@ -101,6 +109,7 @@ export function fichaAPublica(
     materialesHabituales: [...ficha.materiales],
     fotos: ficha.fotos.map((foto) => ({ url: urlDeFoto(foto, almacenamiento) })),
     precioReferencial: aPrecioReferencial(ficha.precioBaseReferencial),
+    cotizable: esCotizable(ficha.horasManoObraReferencia, ficha.materialesDeReceta),
   };
 }
 
