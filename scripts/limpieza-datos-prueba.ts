@@ -11,6 +11,10 @@
  * «el catálogo solo se desactiva, nunca se borra», porque son datos de prueba. Si algo que no es de
  * prueba depende de ellos (un servicio, una cotización…), no se borra NADA y se explica el motivo.
  *
+ * Por último borra las versiones de PRUEBA de la configuración de precios (valores marca) y, si
+ * newman se cortó antes de restaurar, devuelve la vigente a los valores reales
+ * (ver `limpieza-configuracion-precios.ts`).
+ *
  * Es una herramienta de mantenimiento de desarrollo, NO un endpoint: no forma parte del servidor
  * (no está en `src/`, no se compila en `dist/`) y no hay ninguna ruta HTTP que borre usuarios.
  *
@@ -24,6 +28,10 @@
  */
 import type { AlmacenamientoArchivos } from '../src/shared/almacenamiento/almacenamiento.js';
 import type { PrismaClient } from '../src/shared/database/prisma.js';
+import {
+  describirConfiguraciones,
+  limpiarConfiguracionesDePrueba,
+} from './limpieza-configuracion-precios.js';
 
 /** Dominio reservado para los datos de prueba de newman (lo usa la colección de Postman). */
 export const DOMINIO_NEWMAN = '@newman.creafacil.test';
@@ -95,7 +103,8 @@ export const AYUDA = [
   'Uso: npm run db:limpiar-pruebas -- [--simular] [--incluir-antiguos]',
   '',
   `Borra los clientes de prueba de newman (correo *${DOMINIO_NEWMAN}) y sus datos relacionados,`,
-  `y las categorías y los materiales de prueba (nombre que empieza por «${PREFIJO_CATALOGO_NEWMAN}»).`,
+  `y las categorías y los materiales de prueba (nombre que empieza por «${PREFIJO_CATALOGO_NEWMAN}»),`,
+  'y las versiones de prueba de la configuración de precios (tarifa 9876.54 y factores 4.97/4.98/4.99).',
   '  --simular           Muestra lo que se borraría sin borrar nada.',
   `  --incluir-antiguos  Incluye también los antiguos ${PREFIJO_ANTIGUO}<marca>${DOMINIO_ANTIGUO}.`,
   '  --ayuda             Muestra esta ayuda.',
@@ -431,6 +440,10 @@ export async function ejecutarCli(
         dependencias.crearAlmacenamiento?.(entorno),
       );
       describirResultado(resultado).forEach((linea) => {
+        escribir(linea);
+      });
+      const configuraciones = await limpiarConfiguracionesDePrueba(prisma, opciones.simular);
+      describirConfiguraciones(configuraciones, opciones.simular).forEach((linea) => {
         escribir(linea);
       });
       return 0;

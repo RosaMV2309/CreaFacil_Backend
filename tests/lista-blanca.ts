@@ -28,6 +28,8 @@ export const CLAVES_PROHIBIDAS = [
   'precioBaseReferencial',
   'horasManoObraReferencia',
   'cantidadReferencial',
+  'materialesDeReceta',
+  '_count',
   'clave',
   'tipoMime',
   'tamanoBytes',
@@ -57,6 +59,8 @@ export const CLAVES_CATALOGO = [
   'categorias[].servicios[].precioReferencial',
   'categorias[].servicios[].precioReferencial.desde',
   'categorias[].servicios[].precioReferencial.esReferencial',
+  // Fase 3 · 3.1: SOLO el booleano; ni horas ni cantidades de la receta.
+  'categorias[].servicios[].cotizable',
 ].sort();
 
 /** Lista blanca exacta de `GET /catalogo/servicios/:id` (con fotos y precio). */
@@ -76,4 +80,6 @@ export const CLAVES_FICHA = [
   'servicio.precioReferencial',
   'servicio.precioReferencial.desde',
   'servicio.precioReferencial.esReferencial',
+  // Fase 3 · 3.1: SOLO el booleano; ni horas ni cantidades de la receta.
+  'servicio.cotizable',
 ].sort();

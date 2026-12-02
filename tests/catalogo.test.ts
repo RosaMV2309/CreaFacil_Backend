@@ -56,9 +56,19 @@ const CATEGORIAS: CategoriaCatalogoGuardada[] = [
         nombre: 'Mural infantil',
         precioBaseReferencial: '120.50',
         portada: foto('a.png'),
-        ...({ activo: true, horasManoObraReferencia: '3.00' } as object),
+        horasManoObraReferencia: '3.00',
+        materialesDeReceta: 2,
+        ...({ activo: true } as object),
       },
-      { id: 'srv-2', nombre: 'Mural sin foto', precioBaseReferencial: null, portada: null },
+      {
+        id: 'srv-2',
+        nombre: 'Mural sin foto',
+        precioBaseReferencial: null,
+        portada: null,
+        // Con horas pero sin materiales de receta: no se puede cotizar en la app.
+        horasManoObraReferencia: '3.00',
+        materialesDeReceta: 0,
+      },
     ],
     ...({ activa: true, orden: 0 } as object),
   },
@@ -75,6 +85,8 @@ const FICHA: FichaPublicaGuardada = {
   precioBaseReferencial: '120.50',
   materiales: ['Pintura acrílica'],
   fotos: [foto('a.png'), foto(null, 'https://externa.test/b.jpg', 1)],
+  horasManoObraReferencia: '4.50',
+  materialesDeReceta: 1,
   ...({ precioUnitario: '9.99', activo: true } as object),
 };
 
@@ -115,8 +127,15 @@ describe('catálogo público: servicio', () => {
               nombre: 'Mural infantil',
               portadaUrl: 'http://archivos.test/a.png',
               precioReferencial: { desde: '120.50', esReferencial: true },
+              cotizable: true,
             },
-            { id: 'srv-2', nombre: 'Mural sin foto', portadaUrl: null, precioReferencial: null },
+            {
+              id: 'srv-2',
+              nombre: 'Mural sin foto',
+              portadaUrl: null,
+              precioReferencial: null,
+              cotizable: false,
+            },
           ],
         },
       ],
@@ -134,7 +153,10 @@ describe('catálogo público: servicio', () => {
       { url: 'https://externa.test/b.jpg' },
     ]);
     expect(ficha.materialesHabituales).toEqual(['Pintura acrílica']);
+    expect(ficha.cotizable).toBe(true);
     expect(rutasDeClaves({ servicio: ficha }).sort()).toEqual(CLAVES_FICHA);
+    // Las horas de la receta solo sirven para calcular «cotizable»: nunca se publican.
+    expect(JSON.stringify(ficha)).not.toContain('4.50');
     for (const prohibida of CLAVES_PROHIBIDAS) {
       expect(nombresDeClaves(ficha)).not.toContain(prohibida);
     }

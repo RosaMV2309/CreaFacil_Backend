@@ -65,6 +65,16 @@ autenticación y errores» (RNF-02, RNF-07).
 | Catálogo · Público        | `PATCH ./admin/categorias/…` `{ activa: false }` y luego ficha y catálogo     | 200; ficha 404 y el servicio desaparece                |
 | Catálogo · Público        | Reactivar la categoría y `PATCH ./admin/servicios/…` `{ activo: false }`      | 200 (con `pm.sendRequest`)                             |
 | Catálogo · Público        | Ficha y catálogo del servicio desactivado                                     | 404 `NO_ENCONTRADO` (mismo mensaje) y ya no aparece    |
+| Precios y receta          | `GET {{baseUrl}}/admin/configuracion-precios`                                 | 200 vigente + historial; guarda los valores actuales   |
+| Precios y receta          | `POST ./configuracion-precios` (valores marca 9876.54 · 4.97/4.98/4.99)       | 201; la anterior queda cerrada en `historial[0]`       |
+| Precios y receta          | `POST ./configuracion-precios` con los valores guardados                      | 201; la vigente vuelve a los valores iniciales         |
+| Precios y receta          | `POST ./configuracion-precios` con factores desordenados                      | 400 en `factores.MEDIA` y `factores.ALTA`              |
+| Precios y receta          | `GET ./configuracion-precios` con `tokenCliente`                              | 403 `PROHIBIDO`                                        |
+| Precios y receta          | Preparar categoría y material `[newman]`                                      | 201; guarda `idCategoriaReceta` e `idMaterialReceta`   |
+| Precios y receta          | `POST ./admin/servicios` con horas y `materiales` con cantidad                | 201 con `"2.50"`, `"3.00"` y `cotizable = true`        |
+| Precios y receta          | `PATCH ./servicios/.` con `materialIds` y `materiales` a la vez               | 400 en `materiales`                                    |
+| Precios y receta          | `GET ./catalogo?categoriaId=` y la ficha pública, sin Authorization           | 200 con `cotizable = true`, sin horas ni cantidades    |
+| Precios y receta          | `PATCH ./servicios/.` `{ horasManoObraReferencia: null }` y catálogo          | 200 con `cotizable = false`                            |
 | Errores                   | `GET {{baseUrl}}/no-existe`                                                   | 404 `RUTA_NO_ENCONTRADA`                               |
 | Errores                   | `POST {{baseUrl}}/health` con JSON incompleto                                 | 400 `JSON_INVALIDO`                                    |
 | Errores                   | `POST {{baseUrl}}/health` con más de 1 MB                                     | 413 `CUERPO_DEMASIADO_GRANDE`                          |
@@ -73,7 +83,7 @@ autenticación y errores» (RNF-02, RNF-07).
 Cada petición comprueba el código HTTP y la forma del cuerpo. A nivel de colección se comprueba en
 **todas** las respuestas que el `Content-Type` es JSON (salvo las imágenes de `/uploads`), que están las cabeceras de seguridad
 (`X-Content-Type-Options: nosniff`, sin `X-Powered-By`) y, en los errores, la forma
-`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **60 peticiones y 272 aserciones**.
+`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **73 peticiones y 330 aserciones**.
 
 Variables de colección que rellenan los scripts: `emailCliente` (generado en cada ejecución como
 `cliente+<marca de tiempo>@newman.creafacil.test`, el dominio reservado para los datos de prueba; ver
@@ -87,6 +97,10 @@ La carpeta **Catálogo · Servicios** añade `nombreServicio`, `idServicio`, `id
 La carpeta **Catálogo · Público** (sin Authorization en las peticiones del catálogo) añade `nombreCategoriaPublica`,
 `idCategoriaPublica`, `nombreServicioPublico`, `idServicioPublico` y `urlFotoPublica`; usa `idMaterial` y
 `nombreMaterial` para comprobar que la ficha muestra el nombre del material y nunca su id ni su precio.
+La carpeta **Precios y receta** añade `idConfiguracionInicial` y `configuracionInicial` (los valores vigentes
+al empezar, para restaurarlos con una versión nueva: la configuración real no cambia), `nombreCategoriaReceta`,
+`idCategoriaReceta`, `nombreMaterialReceta`, `idMaterialReceta`, `nombreServicioReceta` e `idServicioReceta`.
+La versión con valores marca la borra `npm run db:limpiar-pruebas`.
 
 ### Archivos de las subidas (`postman/fixtures/`)
 
@@ -130,7 +144,7 @@ El cuerpo de más de 1 MB lo genera el _pre-request script_ de «Cuerpo demasiad
    el **Current value** de `adminPassword` (ver arriba).
 4. En **Collections**, abre «CreaFácil API» y pulsa **Run** (o clic derecho → _Run collection_)
    y después **Run CreaFácil API**.
-5. Deberías ver las 60 peticiones en verde y 272 pruebas superadas (_Passed_). También puedes abrir una
+5. Deberías ver las 73 peticiones en verde y 330 pruebas superadas (_Passed_). También puedes abrir una
    petición, pulsar **Send** y ver sus resultados en la pestaña **Test Results** de la respuesta.
 
 ## Ejecutarla desde la terminal con newman

@@ -1,5 +1,6 @@
 import type { PrismaClient } from '../../shared/database/prisma.js';
 import { escaparLike } from '../../shared/utils/consultas.js';
+import { MATERIAL_DE_RECETA } from '../servicios/receta.js';
 import type { FotoGuardada } from '../servicios/servicios.repository.js';
 
 /**
@@ -12,11 +13,19 @@ import type { FotoGuardada } from '../servicios/servicios.repository.js';
  *   (que además cumpla el filtro `q`, si lo hay).
  *
  * Solo se SELECCIONAN los campos que necesita la respuesta pública: nunca precios de materiales,
- * horas de mano de obra, fechas ni datos internos de las fotos (salvo la clave, necesaria para
- * calcular la URL y que el servicio no expone).
+ * fechas ni datos internos de las fotos (salvo la clave, necesaria para calcular la URL y que el
+ * servicio no expone). Las horas de mano de obra y el recuento de materiales de la receta se leen
+ * SOLO para calcular el booleano `cotizable`; el servicio nunca los publica.
  */
 
-export interface ServicioCatalogoGuardado {
+/** Datos de la receta que solo sirven para calcular `cotizable` (nunca se publican). */
+export interface RecetaGuardada {
+  readonly horasManoObraReferencia: string | null;
+  /** Materiales ACTIVOS con cantidad referencial > 0. */
+  readonly materialesDeReceta: number;
+}
+
+export interface ServicioCatalogoGuardado extends RecetaGuardada {
   readonly id: string;
   readonly nombre: string;
   readonly precioBaseReferencial: string | null;
@@ -32,7 +41,7 @@ export interface CategoriaCatalogoGuardada {
   readonly servicios: ServicioCatalogoGuardado[];
 }
 
-export interface FichaPublicaGuardada {
+export interface FichaPublicaGuardada extends RecetaGuardada {
   readonly id: string;
   readonly nombre: string;
   readonly categoria: { readonly id: string; readonly nombre: string };
@@ -63,6 +72,20 @@ const ORDEN_FOTOS = [{ orden: 'asc' as const }, { createdAt: 'asc' as const }];
 
 type Decimal = { toFixed(decimales: number): string } | null;
 const aTexto = (valor: Decimal) => valor?.toFixed(2) ?? null;
+
+/** Lo que hace falta leer para la regla de «cotizable» (horas y recuento filtrado). */
+const SELECCION_RECETA = {
+  horasManoObraReferencia: true,
+  _count: { select: { materialesHabituales: { where: MATERIAL_DE_RECETA } } },
+} as const;
+
+const aReceta = (fila: {
+  horasManoObraReferencia: Decimal;
+  _count: { materialesHabituales: number };
+}): RecetaGuardada => ({
+  horasManoObraReferencia: aTexto(fila.horasManoObraReferencia),
+  materialesDeReceta: fila._count.materialesHabituales,
+});
 
 /** Condición de servicio visible (y, si hay búsqueda, que su nombre la contenga). */
 function servicioVisible(q?: string) {
@@ -96,6 +119,7 @@ export function crearCatalogoRepository(prisma: PrismaClient): CatalogoRepositor
               nombre: true,
               precioBaseReferencial: true,
               imagenes: { select: SELECCION_FOTO, orderBy: ORDEN_FOTOS, take: 1 },
+              ...SELECCION_RECETA,
             },
           },
         },
@@ -109,6 +133,7 @@ export function crearCatalogoRepository(prisma: PrismaClient): CatalogoRepositor
           nombre: servicio.nombre,
           precioBaseReferencial: aTexto(servicio.precioBaseReferencial),
           portada: servicio.imagenes[0] ?? null,
+          ...aReceta(servicio),
         })),
       }));
     },
@@ -130,6 +155,7 @@ export function crearCatalogoRepository(prisma: PrismaClient): CatalogoRepositor
             select: { material: { select: { nombre: true } } },
             orderBy: { material: { nombre: 'asc' as const } },
           },
+          ...SELECCION_RECETA,
         },
       });
       if (!fila) {
@@ -145,6 +171,7 @@ export function crearCatalogoRepository(prisma: PrismaClient): CatalogoRepositor
         precioBaseReferencial: aTexto(fila.precioBaseReferencial),
         materiales: fila.materialesHabituales.map(({ material }) => material.nombre),
         fotos: fila.imagenes,
+        ...aReceta(fila),
       };
     },
   };
