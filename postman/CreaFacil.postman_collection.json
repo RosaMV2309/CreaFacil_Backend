@@ -2174,7 +2174,7 @@
           "response": []
         },
         {
-          "name": "Subir una foto PNG (201)",
+          "name": "Subir una foto PNG (201, se guarda procesada)",
           "event": [
             {
               "listen": "test",
@@ -2190,7 +2190,7 @@
                   "pm.test('devuelve { foto: { id, url, orden } } con una URL absoluta y un nombre aleatorio', function () {",
                   "    pm.expect(Object.keys(foto).sort()).to.eql(['id', 'orden', 'url']);",
                   "    pm.expect(foto.orden).to.eql(0);",
-                  "    pm.expect(foto.url).to.match(/^https?:\\/\\/[^/]+\\/uploads\\/[0-9a-f-]{36}\\.png$/);",
+                  "    pm.expect(foto.url).to.match(/^https?:\\/\\/[^/]+\\/uploads\\/[0-9a-f-]{36}\\.(jpg|webp)$/);",
                   "    pm.expect(foto.url).to.not.include('foto-prueba');",
                   "});"
                 ]
@@ -2222,7 +2222,7 @@
                   "key": "foto",
                   "type": "file",
                   "src": "postman/fixtures/foto-prueba.png",
-                  "description": "Imagen JPG, PNG o WebP de hasta 5 MB (en Postman: elige un archivo de tu PC)."
+                  "description": "Imagen JPG, PNG o WebP de hasta 10 MB (en Postman: elige un archivo de tu PC). Se ajusta automáticamente."
                 }
               ]
             },
@@ -2231,21 +2231,21 @@
               "host": ["{{baseUrl}}"],
               "path": ["admin", "servicios", "{{idServicio}}", "fotos"]
             },
-            "description": "POST /api/v1/admin/servicios/:id/fotos (RF-04), `multipart/form-data` con el campo **foto** de tipo File. El tipo se comprueba por el CONTENIDO (firma), no por la extensión. Máximo 5 MB (413) y 8 fotos por servicio (409). Guarda `idFoto` y `urlFoto`. Con newman, el archivo es `postman/fixtures/foto-prueba.png`."
+            "description": "POST /api/v1/admin/servicios/:id/fotos (RF-04), `multipart/form-data` con el campo **foto** de tipo File. El tipo se comprueba por el CONTENIDO (firma), no por la extensión. Máximo 10 MB (FOTO_MAX_MB; 413) y 8 fotos por servicio (409). El servidor la procesa (2.8b): lado mayor ≤ 1280 px, ~500 KB, JPEG (o WebP si tiene transparencia) y sin EXIF ni GPS; un PNG opaco se guarda como `.jpg`. Guarda `idFoto` y `urlFoto`. Con newman, el archivo es `postman/fixtures/foto-prueba.png`."
           },
           "response": []
         },
         {
-          "name": "Ver la foto subida sin token (200, image/png)",
+          "name": "Ver la foto subida sin token (200, image/jpeg)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('responde 200 con image/png sin pedir sesión', function () {",
+                  "pm.test('responde 200 con image/jpeg sin pedir sesión', function () {",
                   "    pm.response.to.have.status(200);",
-                  "    pm.expect(pm.response.headers.get('Content-Type')).to.eql('image/png');",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.eql('image/jpeg');",
                   "});",
                   "pm.test('permite mostrarla desde las apps web (CORP cross-origin) y se puede cachear', function () {",
                   "    pm.expect(pm.response.headers.get('Cross-Origin-Resource-Policy')).to.eql('cross-origin');",
@@ -2452,6 +2452,167 @@
             ],
             "url": "{{urlFoto}}",
             "description": "Comprueba que el archivo desapareció."
+          },
+          "response": []
+        },
+        {
+          "name": "Subir una foto grande de teléfono (201, se reduce)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const foto = pm.response.json().foto;",
+                  "pm.collectionVariables.set('urlFotoGrande', foto.url);",
+                  "pm.test('se guarda como JPEG con nombre aleatorio', function () {",
+                  "    pm.expect(foto.url).to.match(/^https?:\\/\\/[^/]+\\/uploads\\/[0-9a-f-]{36}\\.jpg$/);",
+                  "    pm.expect(foto.url).to.not.include('foto-grande');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "foto",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-grande.jpg",
+                  "description": "Foto JPEG de 3000×2000 (unos 2 MB) con EXIF y GPS. En Postman: elige una foto grande de tu teléfono."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/servicios/{{idServicio}}/fotos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "servicios", "{{idServicio}}", "fotos"]
+            },
+            "description": "POST /api/v1/admin/servicios/:id/fotos con una foto grande (RF-04, 2.8b). El servidor la gira según el EXIF, la reduce a 1280 px de lado mayor, la comprime a unos 500 KB y le quita el EXIF y el GPS. Guarda `urlFotoGrande`."
+          },
+          "response": []
+        },
+        {
+          "name": "Descargar la foto grande procesada (≤ 500 KB)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200 con image/jpeg', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.eql('image/jpeg');",
+                  "});",
+                  "pm.test('la foto guardada pesa como mucho 500 KB (Content-Length)', function () {",
+                  "    const bytes = Number(pm.response.headers.get('Content-Length'));",
+                  "    pm.expect(bytes).to.be.above(0);",
+                  "    pm.expect(bytes).to.be.at.most(500 * 1024);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{urlFotoGrande}}",
+            "description": "GET de la url devuelta, sin token. La cabecera Content-Length muestra el tamaño final (el original pesaba unos 2 MB)."
+          },
+          "response": []
+        },
+        {
+          "name": "Subir una foto de más de 10 MB (413)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Cuerpo multipart de 10,5 MB generado aquí (no hace falta un archivo pesado en el repositorio).",
+                  "const limite = 'creafacil413';",
+                  "const relleno = 'A'.repeat(10.5 * 1024 * 1024);",
+                  "pm.variables.set(",
+                  "    'cuerpoGrande',",
+                  "    '--' + limite + '\\r\\nContent-Disposition: form-data; name=\"foto\"; filename=\"enorme.jpg\"\\r\\n' +",
+                  "        'Content-Type: image/jpeg\\r\\n\\r\\n' + relleno + '\\r\\n--' + limite + '--\\r\\n',",
+                  ");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 413 ARCHIVO_DEMASIADO_GRANDE con el mensaje en español', function () {",
+                  "    pm.response.to.have.status(413);",
+                  "    pm.expect(pm.response.json().error).to.eql({",
+                  "        codigo: 'ARCHIVO_DEMASIADO_GRANDE',",
+                  "        mensaje: 'La foto supera el máximo de 10 MB.',",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "multipart/form-data; boundary=creafacil413"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{cuerpoGrande}}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/servicios/{{idServicio}}/fotos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "servicios", "{{idServicio}}", "fotos"]
+            },
+            "description": "Más de FOTO_MAX_MB (10 MB) → 413. El cuerpo multipart se genera en el pre-request. A mano: form-data, campo «foto» (File) con un archivo de más de 10 MB."
           },
           "response": []
         },
@@ -3559,6 +3720,10 @@
     },
     {
       "key": "urlFotoPublica",
+      "value": ""
+    },
+    {
+      "key": "urlFotoGrande",
       "value": ""
     }
   ]

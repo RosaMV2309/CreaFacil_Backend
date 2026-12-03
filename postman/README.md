@@ -48,12 +48,15 @@ autenticación y errores» (RNF-02, RNF-07).
 | Catálogo · Servicios      | `GET ./servicios?q=&categoriaId=`                                             | 200 resumen paginado                                   |
 | Catálogo · Servicios      | `GET ./servicios/{{idServicio}}`                                              | 200 ficha completa                                     |
 | Catálogo · Servicios      | `PATCH ./servicios/{{idServicio}}` (precio y `materialIds: []`)               | 200 con `"40.00"` y sin materiales                     |
-| Catálogo · Servicios      | `POST ./servicios/{{idServicio}}/fotos` (form-data `foto`)                    | 201 `{ foto }` con URL absoluta aleatoria              |
-| Catálogo · Servicios      | `GET {{urlFoto}}` sin token                                                   | 200 `image/png`, CORP `cross-origin`                   |
+| Catálogo · Servicios      | `POST ./servicios/{{idServicio}}/fotos` (form-data `foto`)                    | 201 `{ foto }` con URL absoluta aleatoria `.jpg`       |
+| Catálogo · Servicios      | `GET {{urlFoto}}` sin token                                                   | 200 `image/jpeg`, CORP `cross-origin`                  |
 | Catálogo · Servicios      | `POST ./fotos` con un texto renombrado a `.png`                               | 400 `VALIDACION` en `foto`                             |
 | Catálogo · Servicios      | `PATCH ./fotos/orden`                                                         | 200 `{ fotos }` en el orden nuevo                      |
 | Catálogo · Servicios      | `DELETE ./fotos/{{idFoto}}`                                                   | 200 `{ fotos: [] }`                                    |
 | Catálogo · Servicios      | `GET {{urlFoto}}` tras borrarla                                               | 404 (el archivo ya no existe)                          |
+| Catálogo · Servicios      | `POST ./fotos` con `foto-grande.jpg` (3000×2000, ~2 MB, EXIF)                 | 201; guarda `urlFotoGrande` (`.jpg`)                   |
+| Catálogo · Servicios      | `GET {{urlFotoGrande}}` sin token                                             | 200 `image/jpeg`, `Content-Length` ≤ 500 KB            |
+| Catálogo · Servicios      | `POST ./fotos` con 10,5 MB generados en el pre-request                        | 413 «La foto supera el máximo de 10 MB.»               |
 | Catálogo · Servicios      | `PATCH ./servicios/{{idServicio}}` `{ activo: false }`                        | 200 con `activo = false`                               |
 | Catálogo · Servicios      | `POST ./servicios` con `tokenCliente`                                         | 403 `PROHIBIDO`                                        |
 | Catálogo · Público        | `POST ./admin/categorias` y `POST ./admin/servicios` (preparar, `tokenAdmin`) | 201; guarda `idCategoriaPublica` e `idServicioPublico` |
@@ -73,7 +76,7 @@ autenticación y errores» (RNF-02, RNF-07).
 Cada petición comprueba el código HTTP y la forma del cuerpo. A nivel de colección se comprueba en
 **todas** las respuestas que el `Content-Type` es JSON (salvo las imágenes de `/uploads`), que están las cabeceras de seguridad
 (`X-Content-Type-Options: nosniff`, sin `X-Powered-By`) y, en los errores, la forma
-`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **60 peticiones y 272 aserciones**.
+`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **63 peticiones y 283 aserciones**.
 
 Variables de colección que rellenan los scripts: `emailCliente` (generado en cada ejecución como
 `cliente+<marca de tiempo>@newman.creafacil.test`, el dominio reservado para los datos de prueba; ver
@@ -82,7 +85,7 @@ Variables de colección que rellenan los scripts: `emailCliente` (generado en ca
 La carpeta **Catálogo · Administración** añade `marcaCatalogo` (marca de tiempo de la ejecución),
 `nombreCategoria`, `nombreCategoriaDuplicado`, `idCategoria`, `nombreMaterial` e `idMaterial`. Los
 nombres empiezan por el prefijo reservado `[newman] ` para que la limpieza los borre.
-La carpeta **Catálogo · Servicios** añade `nombreServicio`, `idServicio`, `idFoto` y `urlFoto`, y usa
+La carpeta **Catálogo · Servicios** añade `nombreServicio`, `idServicio`, `idFoto`, `urlFoto` y `urlFotoGrande`, y usa
 `idCategoria` e `idMaterial` de la carpeta anterior.
 La carpeta **Catálogo · Público** (sin Authorization en las peticiones del catálogo) añade `nombreCategoriaPublica`,
 `idCategoriaPublica`, `nombreServicioPublico`, `idServicioPublico` y `urlFotoPublica`; usa `idMaterial` y
@@ -92,6 +95,11 @@ La carpeta **Catálogo · Público** (sin Authorization en las peticiones del ca
 
 - `foto-prueba.png`: PNG real de 16×16 (color coral) para «Subir una foto PNG».
 - `no-es-imagen.png`: un texto renombrado a `.png`, que la API debe rechazar.
+- `foto-grande.jpg`: JPEG de 3000×2000 (~2 MB) con EXIF y GPS de ejemplo, para «Subir una foto grande de
+  teléfono»; la API la guarda reducida (≤ 1280 px, ≤ 500 KB, sin EXIF ni GPS).
+
+El 413 de más de 10 MB no usa un archivo (inflaría el repositorio): el pre-request genera un cuerpo
+`multipart/form-data` de 10,5 MB en la variable `cuerpoGrande` y la petición lo envía en modo raw.
 
 En la colección, el `src` de esos archivos es relativo a la raíz del repositorio. `npm run test:postman` y
 `npm run test:postman:ci` pasan `--working-dir` con esa raíz para que newman los encuentre. **En la app de
