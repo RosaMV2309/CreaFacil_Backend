@@ -32,6 +32,8 @@ export interface DependenciasAdmin {
   readonly tokens: ServicioTokens;
   /** Almacenamiento de las fotos del catálogo (interfaz intercambiable). */
   readonly almacenamiento: AlmacenamientoArchivos;
+  /** Tamaño máximo de una foto recibida, en bytes (FOTO_MAX_MB). 10 MB si no se indica. */
+  readonly fotoMaxBytes?: number;
 }
 
 /** Una sección del panel de la administradora montada bajo `/api/v1/admin`. */
@@ -48,7 +50,8 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
   { prefijo: '/materiales', crearRouter: ({ prisma }) => crearMaterialesAdminRouter(prisma) },
   {
     prefijo: '/servicios',
-    crearRouter: ({ prisma, almacenamiento }) => crearServiciosAdminRouter(prisma, almacenamiento),
+    crearRouter: ({ prisma, almacenamiento, fotoMaxBytes }) =>
+      crearServiciosAdminRouter(prisma, almacenamiento, fotoMaxBytes),
   },
 ];
 

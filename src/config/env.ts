@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+import { FOTO_MAX_MB_POR_DEFECTO } from '../shared/almacenamiento/almacenamiento.js';
+
 const urlBaseDatos = z
   .string({ error: 'DATABASE_URL es obligatoria' })
   .startsWith('postgresql://', 'DATABASE_URL debe ser una cadena de conexión de PostgreSQL');
@@ -73,6 +75,16 @@ const esquemaEnv = z
         return url.pathname === '/' && !url.search && !url.hash;
       }, 'PUBLIC_BASE_URL solo debe tener el origen (protocolo, servidor y puerto), sin ruta')
       .optional(),
+    /**
+     * Tamaño máximo de una foto subida, en MB (2.8b). Lo que llega se procesa y se guarda reducido
+     * (≤ 1280 px y ~500 KB); este límite solo protege la recepción. Más grande → 413.
+     */
+    FOTO_MAX_MB: z.coerce
+      .number({ error: 'FOTO_MAX_MB debe ser un número entero de MB' })
+      .int('FOTO_MAX_MB debe ser un número entero de MB')
+      .min(1, 'FOTO_MAX_MB debe ser al menos 1')
+      .max(50, 'FOTO_MAX_MB no puede superar 50')
+      .default(FOTO_MAX_MB_POR_DEFECTO),
   })
   .transform((env) => ({
     ...env,
