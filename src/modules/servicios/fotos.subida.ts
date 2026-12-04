@@ -7,11 +7,11 @@ import { errorDemasiadoGrande, errorFoto } from './fotos.service.js';
 
 /**
  * Lectura del formulario `multipart/form-data` de una foto con multer, EN MEMORIA y con límites:
- * un único archivo en el campo «foto», hasta 5 MB y ningún otro campo. Nada se escribe en disco
+ * un único archivo en el campo «foto», hasta FOTO_MAX_MB (10 MB por defecto) y ningún otro campo. Nada se escribe en disco
  * aquí: el servicio valida el contenido y decide el nombre.
  *
  * Errores → mismo formato que el resto de la API:
- * - más de 5 MB → 413 ARCHIVO_DEMASIADO_GRANDE;
+ * - más de FOTO_MAX_MB → 413 ARCHIVO_DEMASIADO_GRANDE;
  * - otro campo, varios archivos o campos de texto → 400 VALIDACION (campo «foto»);
  * - formulario mal formado → 400 SOLICITUD_INVALIDA.
  */
@@ -25,10 +25,10 @@ const MENSAJES_MULTER: Partial<Record<multer.ErrorCode, string>> = {
   LIMIT_PART_COUNT: 'El formulario solo admite el archivo del campo «foto», sin otros campos.',
 };
 
-export function traducirErrorSubida(error: unknown): AppError {
+export function traducirErrorSubida(error: unknown, tamanoMaximo = TAMANO_MAXIMO_FOTO): AppError {
   if (error instanceof multer.MulterError) {
     if (error.code === 'LIMIT_FILE_SIZE') {
-      return errorDemasiadoGrande();
+      return errorDemasiadoGrande(tamanoMaximo);
     }
     return errorFoto(MENSAJES_MULTER[error.code] ?? 'No se pudo leer la foto enviada.');
   }
@@ -47,7 +47,7 @@ export function crearRecepcionFoto(tamanoMaximo = TAMANO_MAXIMO_FOTO): RequestHa
 
   return (req, res, next) => {
     subida(req, res, (error: unknown) => {
-      next(error ? traducirErrorSubida(error) : undefined);
+      next(error ? traducirErrorSubida(error, tamanoMaximo) : undefined);
     });
   };
 }
