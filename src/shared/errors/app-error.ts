@@ -74,6 +74,14 @@ export class AppError extends Error {
     });
   }
 
+  /**
+   * 422: los datos son válidos, pero la regla de negocio no permite procesarlos
+   * (p. ej. un servicio sin receta completa no se puede cotizar en la app).
+   */
+  static noProcesable(mensaje: string, codigo = 'NO_PROCESABLE'): AppError {
+    return new AppError({ estado: 422, codigo, mensaje });
+  }
+
   /** 429: se superó el límite de peticiones (p. ej. intentos de inicio de sesión). */
   static demasiadosIntentos(mensaje: string): AppError {
     return new AppError({ estado: 429, codigo: 'DEMASIADOS_INTENTOS', mensaje });

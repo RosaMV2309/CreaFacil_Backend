@@ -24,6 +24,10 @@ export const LOGIN_MAX_INTENTOS_POR_DEFECTO = 5;
  */
 export const LOGIN_MAX_INTENTOS_EN_PRUEBAS = 1000;
 
+/** Cálculos públicos de cotización por IP y ventana (3.2). En pruebas, muy alto. */
+export const COTIZACION_CALCULO_MAX_POR_DEFECTO = 30;
+export const COTIZACION_CALCULO_MAX_EN_PRUEBAS = 100_000;
+
 /** Carpeta local (relativa a la de arranque o absoluta). */
 const carpetaLocal = (nombre: string) =>
   z
@@ -163,6 +167,23 @@ const esquemaEnv = z
       .max(1440, 'LOGIN_VENTANA_MINUTOS no puede superar 1440 (un día)')
       .default(15),
     /**
+     * Cálculos PÚBLICOS de cotización permitidos por IP en cada ventana (3.2). `0` = sin límite.
+     * Por defecto 30 (o 100000 con NODE_ENV=test, para no estorbar a Vitest ni a newman).
+     */
+    COTIZACION_CALCULO_MAX: z.coerce
+      .number({ error: 'COTIZACION_CALCULO_MAX debe ser un número entero' })
+      .int('COTIZACION_CALCULO_MAX debe ser un número entero')
+      .min(0, 'COTIZACION_CALCULO_MAX no puede ser negativo (0 desactiva el límite)')
+      .max(100_000, 'COTIZACION_CALCULO_MAX no puede superar 100000')
+      .optional(),
+    /** Duración de la ventana del límite del cálculo, en minutos. */
+    COTIZACION_CALCULO_VENTANA_MINUTOS: z.coerce
+      .number({ error: 'COTIZACION_CALCULO_VENTANA_MINUTOS debe ser un número entero' })
+      .int('COTIZACION_CALCULO_VENTANA_MINUTOS debe ser un número entero')
+      .min(1, 'COTIZACION_CALCULO_VENTANA_MINUTOS debe ser al menos 1')
+      .max(1440, 'COTIZACION_CALCULO_VENTANA_MINUTOS no puede superar 1440 (un día)')
+      .default(1),
+    /**
      * Origen público de la API (sin barra final ni ruta), con el que se construyen las URL ABSOLUTAS
      * de las fotos: `${PUBLIC_BASE_URL}/uploads/<archivo>`. Por defecto `http://localhost:${PORT}`.
      */
@@ -197,6 +218,11 @@ const esquemaEnv = z
     LOGIN_MAX_INTENTOS:
       env.LOGIN_MAX_INTENTOS ??
       (env.NODE_ENV === 'test' ? LOGIN_MAX_INTENTOS_EN_PRUEBAS : LOGIN_MAX_INTENTOS_POR_DEFECTO),
+    COTIZACION_CALCULO_MAX:
+      env.COTIZACION_CALCULO_MAX ??
+      (env.NODE_ENV === 'test'
+        ? COTIZACION_CALCULO_MAX_EN_PRUEBAS
+        : COTIZACION_CALCULO_MAX_POR_DEFECTO),
   }));
 
 /**
