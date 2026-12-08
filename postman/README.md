@@ -69,8 +69,8 @@ autenticación y errores» (RNF-02, RNF-07).
 | Catálogo · Público        | Reactivar la categoría y `PATCH ./admin/servicios/…` `{ activo: false }`      | 200 (con `pm.sendRequest`)                             |
 | Catálogo · Público        | Ficha y catálogo del servicio desactivado                                     | 404 `NO_ENCONTRADO` (mismo mensaje) y ya no aparece    |
 | Precios y receta          | `GET {{baseUrl}}/admin/configuracion-precios`                                 | 200 vigente + historial; guarda los valores actuales   |
-| Precios y receta          | `POST ./configuracion-precios` (valores marca 9876.54 · 4.97/4.98/4.99)       | 201; la anterior queda cerrada en `historial[0]`       |
-| Precios y receta          | `POST ./configuracion-precios` con los valores guardados                      | 201; la vigente vuelve a los valores iniciales         |
+| Precios y receta          | `POST ./configuracion-precios` con los valores guardados (iguales)            | 200 `creada: false`; misma vigente e historial         |
+| Precios y receta          | `POST ./configuracion-precios` iguales sin ceros finales (5 = 5.00)           | 200 `creada: false`; no se crea ninguna versión        |
 | Precios y receta          | `POST ./configuracion-precios` con factores desordenados                      | 400 en `factores.MEDIA` y `factores.ALTA`              |
 | Precios y receta          | `GET ./configuracion-precios` con `tokenCliente`                              | 403 `PROHIBIDO`                                        |
 | Precios y receta          | Preparar categoría y material `[newman]`                                      | 201; guarda `idCategoriaReceta` e `idMaterialReceta`   |
@@ -86,7 +86,7 @@ autenticación y errores» (RNF-02, RNF-07).
 Cada petición comprueba el código HTTP y la forma del cuerpo. A nivel de colección se comprueba en
 **todas** las respuestas que el `Content-Type` es JSON (salvo las imágenes de `/uploads`), que están las cabeceras de seguridad
 (`X-Content-Type-Options: nosniff`, sin `X-Powered-By`) y, en los errores, la forma
-`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **76 peticiones y 341 aserciones**.
+`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **76 peticiones y 340 aserciones**.
 
 Variables de colección que rellenan los scripts: `emailCliente` (generado en cada ejecución como
 `cliente+<marca de tiempo>@newman.creafacil.test`, el dominio reservado para los datos de prueba; ver
@@ -100,10 +100,13 @@ La carpeta **Catálogo · Servicios** añade `nombreServicio`, `idServicio`, `id
 La carpeta **Catálogo · Público** (sin Authorization en las peticiones del catálogo) añade `nombreCategoriaPublica`,
 `idCategoriaPublica`, `nombreServicioPublico`, `idServicioPublico` y `urlFotoPublica`; usa `idMaterial` y
 `nombreMaterial` para comprobar que la ficha muestra el nombre del material y nunca su id ni su precio.
-La carpeta **Precios y receta** añade `idConfiguracionInicial` y `configuracionInicial` (los valores vigentes
-al empezar, para restaurarlos con una versión nueva: la configuración real no cambia), `nombreCategoriaReceta`,
-`idCategoriaReceta`, `nombreMaterialReceta`, `idMaterialReceta`, `nombreServicioReceta` e `idServicioReceta`.
-La versión con valores marca la borra `npm run db:limpiar-pruebas`.
+La carpeta **Precios y receta** añade `idConfiguracionInicial`, `configuracionInicial`, `historialInicial` y
+`configuracionReformateada` (los valores vigentes al empezar, que se reenvían tal cual y sin ceros finales para
+comprobar que **no** se crea ninguna versión), `nombreCategoriaReceta`, `idCategoriaReceta`,
+`nombreMaterialReceta`, `idMaterialReceta`, `nombreServicioReceta` e `idServicioReceta`.
+**La colección nunca cambia la configuración de precios**: ejecutarla (aunque se corte) no deja versiones nuevas;
+el cambio de valores (201) se prueba en Vitest contra la BD de pruebas. Por si quedaran versiones con los
+valores marca de colecciones antiguas, `npm run db:limpiar-pruebas` las sigue borrando.
 
 ### Archivos de las subidas (`postman/fixtures/`)
 
