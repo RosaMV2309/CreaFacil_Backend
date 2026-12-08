@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type ConfiguracionPreciosRepository,
   mapearVersion,
+  mismosValores,
   momentoDelCambio,
   type VersionGuardada,
 } from '../src/modules/configuracion-precios/configuracion-precios.repository.js';
@@ -254,10 +255,13 @@ describe('funciones puras de la configuración', () => {
 });
 
 describe('servicio de la configuración (repositorio falso)', () => {
-  function repositorio(versiones: VersionGuardada[]): ConfiguracionPreciosRepository {
+  function repositorio(
+    versiones: VersionGuardada[],
+    creada = true,
+  ): ConfiguracionPreciosRepository {
     return {
       listarVersiones: vi.fn(() => Promise.resolve(versiones)),
-      crearVersion: vi.fn(() => Promise.resolve()),
+      crearVersion: vi.fn(() => Promise.resolve(creada)),
     };
   }
 
@@ -276,6 +280,41 @@ describe('servicio de la configuración (repositorio falso)', () => {
     // eslint-disable-next-line @typescript-eslint/unbound-method -- se comprueba el vi.fn()
     expect(repo.crearVersion).toHaveBeenCalledWith(datos, 'admin-1');
     expect(resultado.vigente.id).toBe('v2');
+    expect(resultado.creada).toBe(true);
+  });
+
+  it('con los mismos valores informa creada: false y devuelve la vigente sin cambios', async () => {
+    const repo = repositorio([version({ id: 'v1' })], false);
+    const datos = { costoManoObraHora: '5.00', factores: FACTORES };
+    const resultado = await crearConfiguracionPreciosService(repo).crear(datos, 'admin-1');
+    expect(resultado).toMatchObject({ creada: false, vigente: { id: 'v1' }, historial: [] });
+  });
+});
+
+describe('mismosValores (comparación decimal exacta, RF-08)', () => {
+  const dec = (texto: string) => ({ toFixed: (d: number) => Number(texto).toFixed(d) });
+  const guardada = {
+    costoManoObraHora: dec('5.00'),
+    factorComplejidadBaja: dec('1.00'),
+    factorComplejidadMedia: dec('1.25'),
+    factorComplejidadAlta: dec('1.50'),
+  };
+  const datos = (costo: string, BAJA: string, MEDIA: string, ALTA: string) => ({
+    costoManoObraHora: costo,
+    factores: { BAJA, MEDIA, ALTA },
+  });
+
+  it('iguales aunque cambie el formato (5 == 5.0 == 5.00)', () => {
+    expect(mismosValores(guardada, datos('5.00', '1.00', '1.25', '1.50'))).toBe(true);
+    expect(mismosValores(guardada, datos('5', '1', '1.25', '1.5'))).toBe(true);
+    expect(mismosValores(guardada, datos('5.0', '1.0', '1.25', '1.50'))).toBe(true);
+  });
+
+  it('basta un valor distinto (aunque sea por 0.01) para que no sean iguales', () => {
+    expect(mismosValores(guardada, datos('5.01', '1.00', '1.25', '1.50'))).toBe(false);
+    expect(mismosValores(guardada, datos('5.00', '1.01', '1.25', '1.50'))).toBe(false);
+    expect(mismosValores(guardada, datos('5.00', '1.00', '1.26', '1.50'))).toBe(false);
+    expect(mismosValores(guardada, datos('5.00', '1.00', '1.25', '1.51'))).toBe(false);
   });
 });
 

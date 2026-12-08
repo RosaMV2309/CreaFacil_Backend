@@ -168,6 +168,7 @@ describe('configuración de precios por versiones (integración)', () => {
     it('POST → 201: nueva vigente con la autora del token; la anterior queda CERRADA e intacta', async () => {
       const res = await peticion('post').send(valores('7.5', '1', '1.3', '1.8'));
       expect(res.status).toBe(201);
+      expect((res.body as { creada: boolean }).creada).toBe(true);
       const { vigente, historial } = res.body as Configuracion;
       expect(vigente).toMatchObject({
         costoManoObraHora: '7.50',
@@ -192,6 +193,47 @@ describe('configuración de precios por versiones (integración)', () => {
       // De la más reciente a la más antigua.
       const fechas = historial.map((v) => v.vigenteDesde);
       expect([...fechas].sort().reverse()).toEqual(fechas);
+    });
+
+    it('mismos valores (RF-08) → 200 con creada: false; la vigente y el recuento no cambian', async () => {
+      const antes = await prisma.configuracionPrecios.findMany({ orderBy: { id: 'asc' } });
+      const { vigente } = (await peticion('get')).body as Configuracion;
+      // Mismo valor exacto y con otro formato decimal (7.5 == 7.50, 1 == 1.00).
+      for (const cuerpo of [
+        valores('7.50', '1.00', '1.30', '1.80'),
+        valores('7.5', '1', '1.3', '1.8'),
+      ]) {
+        const res = await peticion('post').send(cuerpo);
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ creada: false, vigente: { ...vigente } });
+      }
+      await expect(
+        prisma.configuracionPrecios.findMany({ orderBy: { id: 'asc' } }),
+      ).resolves.toEqual(antes);
+    });
+
+    it('CONCURRENCIA: 4 POST iguales a la vigente a la vez → ninguno crea versión', async () => {
+      const antes = await prisma.configuracionPrecios.count();
+      const respuestas = await Promise.all(
+        [0, 1, 2, 3].map(() => peticion('post').send(valores('7.5', '1', '1.30', '1.80'))),
+      );
+      expect(respuestas.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+      await expect(prisma.configuracionPrecios.count()).resolves.toBe(antes);
+      await expect(vigentesEnBd()).resolves.toBe(1);
+    });
+
+    it('valores distintos tras un envío igual → 201 y la anterior queda cerrada', async () => {
+      const { vigente: anteriorVigente } = (await peticion('get')).body as Configuracion;
+      const res = await peticion('post').send(valores('7.51', '1', '1.30', '1.80'));
+      expect(res.status).toBe(201);
+      const cuerpo = res.body as Configuracion & { creada: boolean };
+      expect(cuerpo.creada).toBe(true);
+      expect(cuerpo.vigente.id).not.toBe(anteriorVigente.id);
+      expect(cuerpo.historial[0]).toMatchObject({
+        id: anteriorVigente.id,
+        vigenteHasta: cuerpo.vigente.vigenteDesde,
+      });
+      await expect(vigentesEnBd()).resolves.toBe(1);
     });
 
     it('400 VALIDACION: rangos, decimales y orden de los factores; no se crea nada', async () => {
