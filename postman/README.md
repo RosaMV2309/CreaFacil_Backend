@@ -12,81 +12,96 @@ autenticación y errores» (RNF-02, RNF-07).
 
 ## Contenido
 
-| Carpeta                   | Petición                                                                      | Respuesta esperada                                     |
-| ------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Salud                     | `GET {{baseUrl}}`                                                             | 200 con `nombre` y `version`                           |
-| Salud                     | `GET {{baseUrl}}/health`                                                      | 200 con `estado: "ok"` y `baseDatos: "ok"`             |
-| Autenticación             | `POST {{baseUrl}}/auth/registro` (correo único)                               | 201 con `{ token, tipo, expiraEn, usuario }`           |
-| Autenticación             | `POST {{baseUrl}}/auth/registro` (mismo correo)                               | 409 `CONFLICTO`                                        |
-| Autenticación             | `POST {{baseUrl}}/auth/registro` (datos inválidos)                            | 400 `VALIDACION` (correo, contraseña y `rol`)          |
-| Autenticación             | `POST {{baseUrl}}/auth/login` (cliente)                                       | 200; guarda el token en `tokenCliente`                 |
-| Autenticación             | `POST {{baseUrl}}/auth/login` (contraseña incorrecta)                         | 401 `CREDENCIALES_INVALIDAS`                           |
-| Autenticación             | `GET {{baseUrl}}/auth/perfil` con Bearer                                      | 200 con `{ usuario }`                                  |
-| Autenticación             | `GET {{baseUrl}}/auth/perfil` sin token                                       | 401 `NO_AUTENTICADO`                                   |
-| Autenticación             | `GET {{baseUrl}}/auth/perfil` con token alterado                              | 401 `TOKEN_INVALIDO`                                   |
-| Autenticación             | `POST {{baseUrl}}/auth/login` (administradora)                                | 200 con `usuario.rol = "ADMIN"`                        |
-| Permisos                  | `PATCH {{baseUrl}}/auth/perfil` con `tokenCliente`                            | 200 con `{ usuario }` (nombre y teléfono)              |
-| Permisos                  | `PATCH {{baseUrl}}/auth/perfil` con `rol`                                     | 400 `VALIDACION` (detalle en `rol`)                    |
-| Permisos                  | `GET {{baseUrl}}/admin/clientes` sin token                                    | 401 `NO_AUTENTICADO`                                   |
-| Permisos                  | `GET {{baseUrl}}/admin/clientes` con `tokenCliente`                           | 403 `PROHIBIDO`                                        |
-| Permisos                  | `GET {{baseUrl}}/admin/clientes?q=` con `tokenAdmin`                          | 200 con `{ datos, paginacion }`                        |
-| Catálogo · Administración | `POST {{baseUrl}}/admin/categorias` con `tokenAdmin`                          | 201 con `{ categoria }`; guarda `idCategoria`          |
-| Catálogo · Administración | `POST {{baseUrl}}/admin/categorias` (mismo nombre en mayúsculas)              | 409 `CONFLICTO`                                        |
-| Catálogo · Administración | `GET {{baseUrl}}/admin/categorias?q=`                                         | 200 `{ datos }` con `serviciosActivos`                 |
-| Catálogo · Administración | `PATCH {{baseUrl}}/admin/categorias/{{idCategoria}}`                          | 200 con `descripcion` y `orden` nuevos                 |
-| Catálogo · Administración | `PATCH …/categorias/{{idCategoria}}` `{ activa: false }`                      | 200 con `activa = false`                               |
-| Catálogo · Administración | `DELETE …/categorias/{{idCategoria}}`                                         | 404 `RUTA_NO_ENCONTRADA` (solo se desactiva)           |
-| Catálogo · Administración | `GET {{baseUrl}}/admin/categorias` sin token                                  | 401 `NO_AUTENTICADO`                                   |
-| Catálogo · Administración | `POST {{baseUrl}}/admin/materiales` (`precioUnitario: 2.5`)                   | 201 con `precioUnitario = "2.50"`; guarda `idMaterial` |
-| Catálogo · Administración | `POST {{baseUrl}}/admin/materiales` (mismo nombre)                            | 409 `CONFLICTO`                                        |
-| Catálogo · Administración | `POST {{baseUrl}}/admin/materiales` (`precioUnitario: 1.234`)                 | 400 `VALIDACION` en `precioUnitario`                   |
-| Catálogo · Administración | `PATCH …/materiales/{{idMaterial}}` (`"0.3"`)                                 | 200 con `precioUnitario = "0.30"`                      |
-| Catálogo · Administración | `GET {{baseUrl}}/admin/materiales?q=&pagina=1&porPagina=5`                    | 200 `{ datos, paginacion }`                            |
-| Catálogo · Administración | `POST {{baseUrl}}/admin/materiales` con `tokenCliente`                        | 403 `PROHIBIDO`                                        |
-| Catálogo · Servicios      | `POST {{baseUrl}}/admin/servicios` con `materialIds`                          | 201 `{ servicio }`; `precioBaseReferencial = "35.50"`  |
-| Catálogo · Servicios      | `POST {{baseUrl}}/admin/servicios` (mismo nombre)                             | 409 `CONFLICTO`                                        |
-| Catálogo · Servicios      | `GET ./servicios?q=&categoriaId=`                                             | 200 resumen paginado                                   |
-| Catálogo · Servicios      | `GET ./servicios/{{idServicio}}`                                              | 200 ficha completa                                     |
-| Catálogo · Servicios      | `PATCH ./servicios/{{idServicio}}` (precio y `materialIds: []`)               | 200 con `"40.00"` y sin materiales                     |
-| Catálogo · Servicios      | `POST ./servicios/{{idServicio}}/fotos` (form-data `foto`)                    | 201 `{ foto }` con URL absoluta aleatoria `.jpg`       |
-| Catálogo · Servicios      | `GET {{urlFoto}}` sin token                                                   | 200 `image/jpeg`, CORP `cross-origin`                  |
-| Catálogo · Servicios      | `POST ./fotos` con un texto renombrado a `.png`                               | 400 `VALIDACION` en `foto`                             |
-| Catálogo · Servicios      | `PATCH ./fotos/orden`                                                         | 200 `{ fotos }` en el orden nuevo                      |
-| Catálogo · Servicios      | `DELETE ./fotos/{{idFoto}}`                                                   | 200 `{ fotos: [] }`                                    |
-| Catálogo · Servicios      | `GET {{urlFoto}}` tras borrarla                                               | 404 (el archivo ya no existe)                          |
-| Catálogo · Servicios      | `POST ./fotos` con `foto-grande.jpg` (3000×2000, ~2 MB, EXIF)                 | 201; guarda `urlFotoGrande` (`.jpg`)                   |
-| Catálogo · Servicios      | `GET {{urlFotoGrande}}` sin token                                             | 200 `image/jpeg`, `Content-Length` ≤ 500 KB            |
-| Catálogo · Servicios      | `POST ./fotos` con 10,5 MB generados en el pre-request                        | 413 «La foto supera el máximo de 10 MB.»               |
-| Catálogo · Servicios      | `PATCH ./servicios/{{idServicio}}` `{ activo: false }`                        | 200 con `activo = false`                               |
-| Catálogo · Servicios      | `POST ./servicios` con `tokenCliente`                                         | 403 `PROHIBIDO`                                        |
-| Catálogo · Público        | `POST ./admin/categorias` y `POST ./admin/servicios` (preparar, `tokenAdmin`) | 201; guarda `idCategoriaPublica` e `idServicioPublico` |
-| Catálogo · Público        | `POST ./admin/servicios/{{idServicioPublico}}/fotos` (preparar)               | 201; guarda `urlFotoPublica`                           |
-| Catálogo · Público        | `GET {{baseUrl}}/catalogo?q=` **sin Authorization**                           | 200 con el servicio, lista blanca y `Cache-Control`    |
-| Catálogo · Público        | `GET {{baseUrl}}/catalogo?categoriaId=` sin Authorization                     | 200 solo con esa categoría                             |
-| Catálogo · Público        | `GET {{baseUrl}}/catalogo/servicios/{{idServicioPublico}}`                    | 200 con claves exactas y sin precios de materiales     |
-| Catálogo · Público        | `GET ./catalogo/servicios/no-es-un-uuid`                                      | 400 `VALIDACION` en `id`                               |
-| Catálogo · Público        | `PATCH ./admin/categorias/…` `{ activa: false }` y luego ficha y catálogo     | 200; ficha 404 y el servicio desaparece                |
-| Catálogo · Público        | Reactivar la categoría y `PATCH ./admin/servicios/…` `{ activo: false }`      | 200 (con `pm.sendRequest`)                             |
-| Catálogo · Público        | Ficha y catálogo del servicio desactivado                                     | 404 `NO_ENCONTRADO` (mismo mensaje) y ya no aparece    |
-| Precios y receta          | `GET {{baseUrl}}/admin/configuracion-precios`                                 | 200 vigente + historial; guarda los valores actuales   |
-| Precios y receta          | `POST ./configuracion-precios` con los valores guardados (iguales)            | 200 `creada: false`; misma vigente e historial         |
-| Precios y receta          | `POST ./configuracion-precios` iguales sin ceros finales (5 = 5.00)           | 200 `creada: false`; no se crea ninguna versión        |
-| Precios y receta          | `POST ./configuracion-precios` con factores desordenados                      | 400 en `factores.MEDIA` y `factores.ALTA`              |
-| Precios y receta          | `GET ./configuracion-precios` con `tokenCliente`                              | 403 `PROHIBIDO`                                        |
-| Precios y receta          | Preparar categoría y material `[newman]`                                      | 201; guarda `idCategoriaReceta` e `idMaterialReceta`   |
-| Precios y receta          | `POST ./admin/servicios` con horas y `materiales` con cantidad                | 201 con `"2.50"`, `"3.00"` y `cotizable = true`        |
-| Precios y receta          | `PATCH ./servicios/.` con `materialIds` y `materiales` a la vez               | 400 en `materiales`                                    |
-| Precios y receta          | `GET ./catalogo?categoriaId=` y la ficha pública, sin Authorization           | 200 con `cotizable = true`, sin horas ni cantidades    |
-| Precios y receta          | `PATCH ./servicios/.` `{ horasManoObraReferencia: null }` y catálogo          | 200 con `cotizable = false`                            |
-| Errores                   | `GET {{baseUrl}}/no-existe`                                                   | 404 `RUTA_NO_ENCONTRADA`                               |
-| Errores                   | `POST {{baseUrl}}/health` con JSON incompleto                                 | 400 `JSON_INVALIDO`                                    |
-| Errores                   | `POST {{baseUrl}}/health` con más de 1 MB                                     | 413 `CUERPO_DEMASIADO_GRANDE`                          |
-| Errores                   | `POST {{baseUrl}}/health` con `charset=latin1`                                | 415 `SOLICITUD_INVALIDA`                               |
+| Carpeta                   | Petición                                                                        | Respuesta esperada                                           |
+| ------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Salud                     | `GET {{baseUrl}}`                                                               | 200 con `nombre` y `version`                                 |
+| Salud                     | `GET {{baseUrl}}/health`                                                        | 200 con `estado: "ok"` y `baseDatos: "ok"`                   |
+| Autenticación             | `POST {{baseUrl}}/auth/registro` (correo único)                                 | 201 con `{ token, tipo, expiraEn, usuario }`                 |
+| Autenticación             | `POST {{baseUrl}}/auth/registro` (mismo correo)                                 | 409 `CONFLICTO`                                              |
+| Autenticación             | `POST {{baseUrl}}/auth/registro` (datos inválidos)                              | 400 `VALIDACION` (correo, contraseña y `rol`)                |
+| Autenticación             | `POST {{baseUrl}}/auth/login` (cliente)                                         | 200; guarda el token en `tokenCliente`                       |
+| Autenticación             | `POST {{baseUrl}}/auth/login` (contraseña incorrecta)                           | 401 `CREDENCIALES_INVALIDAS`                                 |
+| Autenticación             | `GET {{baseUrl}}/auth/perfil` con Bearer                                        | 200 con `{ usuario }`                                        |
+| Autenticación             | `GET {{baseUrl}}/auth/perfil` sin token                                         | 401 `NO_AUTENTICADO`                                         |
+| Autenticación             | `GET {{baseUrl}}/auth/perfil` con token alterado                                | 401 `TOKEN_INVALIDO`                                         |
+| Autenticación             | `POST {{baseUrl}}/auth/login` (administradora)                                  | 200 con `usuario.rol = "ADMIN"`                              |
+| Permisos                  | `PATCH {{baseUrl}}/auth/perfil` con `tokenCliente`                              | 200 con `{ usuario }` (nombre y teléfono)                    |
+| Permisos                  | `PATCH {{baseUrl}}/auth/perfil` con `rol`                                       | 400 `VALIDACION` (detalle en `rol`)                          |
+| Permisos                  | `GET {{baseUrl}}/admin/clientes` sin token                                      | 401 `NO_AUTENTICADO`                                         |
+| Permisos                  | `GET {{baseUrl}}/admin/clientes` con `tokenCliente`                             | 403 `PROHIBIDO`                                              |
+| Permisos                  | `GET {{baseUrl}}/admin/clientes?q=` con `tokenAdmin`                            | 200 con `{ datos, paginacion }`                              |
+| Catálogo · Administración | `POST {{baseUrl}}/admin/categorias` con `tokenAdmin`                            | 201 con `{ categoria }`; guarda `idCategoria`                |
+| Catálogo · Administración | `POST {{baseUrl}}/admin/categorias` (mismo nombre en mayúsculas)                | 409 `CONFLICTO`                                              |
+| Catálogo · Administración | `GET {{baseUrl}}/admin/categorias?q=`                                           | 200 `{ datos }` con `serviciosActivos`                       |
+| Catálogo · Administración | `PATCH {{baseUrl}}/admin/categorias/{{idCategoria}}`                            | 200 con `descripcion` y `orden` nuevos                       |
+| Catálogo · Administración | `PATCH …/categorias/{{idCategoria}}` `{ activa: false }`                        | 200 con `activa = false`                                     |
+| Catálogo · Administración | `DELETE …/categorias/{{idCategoria}}`                                           | 404 `RUTA_NO_ENCONTRADA` (solo se desactiva)                 |
+| Catálogo · Administración | `GET {{baseUrl}}/admin/categorias` sin token                                    | 401 `NO_AUTENTICADO`                                         |
+| Catálogo · Administración | `POST {{baseUrl}}/admin/materiales` (`precioUnitario: 2.5`)                     | 201 con `precioUnitario = "2.50"`; guarda `idMaterial`       |
+| Catálogo · Administración | `POST {{baseUrl}}/admin/materiales` (mismo nombre)                              | 409 `CONFLICTO`                                              |
+| Catálogo · Administración | `POST {{baseUrl}}/admin/materiales` (`precioUnitario: 1.234`)                   | 400 `VALIDACION` en `precioUnitario`                         |
+| Catálogo · Administración | `PATCH …/materiales/{{idMaterial}}` (`"0.3"`)                                   | 200 con `precioUnitario = "0.30"`                            |
+| Catálogo · Administración | `GET {{baseUrl}}/admin/materiales?q=&pagina=1&porPagina=5`                      | 200 `{ datos, paginacion }`                                  |
+| Catálogo · Administración | `POST {{baseUrl}}/admin/materiales` con `tokenCliente`                          | 403 `PROHIBIDO`                                              |
+| Catálogo · Servicios      | `POST {{baseUrl}}/admin/servicios` con `materialIds`                            | 201 `{ servicio }`; `precioBaseReferencial = "35.50"`        |
+| Catálogo · Servicios      | `POST {{baseUrl}}/admin/servicios` (mismo nombre)                               | 409 `CONFLICTO`                                              |
+| Catálogo · Servicios      | `GET ./servicios?q=&categoriaId=`                                               | 200 resumen paginado                                         |
+| Catálogo · Servicios      | `GET ./servicios/{{idServicio}}`                                                | 200 ficha completa                                           |
+| Catálogo · Servicios      | `PATCH ./servicios/{{idServicio}}` (precio y `materialIds: []`)                 | 200 con `"40.00"` y sin materiales                           |
+| Catálogo · Servicios      | `POST ./servicios/{{idServicio}}/fotos` (form-data `foto`)                      | 201 `{ foto }` con URL absoluta aleatoria `.jpg`             |
+| Catálogo · Servicios      | `GET {{urlFoto}}` sin token                                                     | 200 `image/jpeg`, CORP `cross-origin`                        |
+| Catálogo · Servicios      | `POST ./fotos` con un texto renombrado a `.png`                                 | 400 `VALIDACION` en `foto`                                   |
+| Catálogo · Servicios      | `PATCH ./fotos/orden`                                                           | 200 `{ fotos }` en el orden nuevo                            |
+| Catálogo · Servicios      | `DELETE ./fotos/{{idFoto}}`                                                     | 200 `{ fotos: [] }`                                          |
+| Catálogo · Servicios      | `GET {{urlFoto}}` tras borrarla                                                 | 404 (el archivo ya no existe)                                |
+| Catálogo · Servicios      | `POST ./fotos` con `foto-grande.jpg` (3000×2000, ~2 MB, EXIF)                   | 201; guarda `urlFotoGrande` (`.jpg`)                         |
+| Catálogo · Servicios      | `GET {{urlFotoGrande}}` sin token                                               | 200 `image/jpeg`, `Content-Length` ≤ 500 KB                  |
+| Catálogo · Servicios      | `POST ./fotos` con 10,5 MB generados en el pre-request                          | 413 «La foto supera el máximo de 10 MB.»                     |
+| Catálogo · Servicios      | `PATCH ./servicios/{{idServicio}}` `{ activo: false }`                          | 200 con `activo = false`                                     |
+| Catálogo · Servicios      | `POST ./servicios` con `tokenCliente`                                           | 403 `PROHIBIDO`                                              |
+| Catálogo · Público        | `POST ./admin/categorias` y `POST ./admin/servicios` (preparar, `tokenAdmin`)   | 201; guarda `idCategoriaPublica` e `idServicioPublico`       |
+| Catálogo · Público        | `POST ./admin/servicios/{{idServicioPublico}}/fotos` (preparar)                 | 201; guarda `urlFotoPublica`                                 |
+| Catálogo · Público        | `GET {{baseUrl}}/catalogo?q=` **sin Authorization**                             | 200 con el servicio, lista blanca y `Cache-Control`          |
+| Catálogo · Público        | `GET {{baseUrl}}/catalogo?categoriaId=` sin Authorization                       | 200 solo con esa categoría                                   |
+| Catálogo · Público        | `GET {{baseUrl}}/catalogo/servicios/{{idServicioPublico}}`                      | 200 con claves exactas y sin precios de materiales           |
+| Catálogo · Público        | `GET ./catalogo/servicios/no-es-un-uuid`                                        | 400 `VALIDACION` en `id`                                     |
+| Catálogo · Público        | `PATCH ./admin/categorias/…` `{ activa: false }` y luego ficha y catálogo       | 200; ficha 404 y el servicio desaparece                      |
+| Catálogo · Público        | Reactivar la categoría y `PATCH ./admin/servicios/…` `{ activo: false }`        | 200 (con `pm.sendRequest`)                                   |
+| Catálogo · Público        | Ficha y catálogo del servicio desactivado                                       | 404 `NO_ENCONTRADO` (mismo mensaje) y ya no aparece          |
+| Precios y receta          | `GET {{baseUrl}}/admin/configuracion-precios`                                   | 200 vigente + historial; guarda los valores actuales         |
+| Precios y receta          | `POST ./configuracion-precios` con los valores guardados (iguales)              | 200 `creada: false`; misma vigente e historial               |
+| Precios y receta          | `POST ./configuracion-precios` iguales sin ceros finales (5 = 5.00)             | 200 `creada: false`; no se crea ninguna versión              |
+| Precios y receta          | `POST ./configuracion-precios` con factores desordenados                        | 400 en `factores.MEDIA` y `factores.ALTA`                    |
+| Precios y receta          | `GET ./configuracion-precios` con `tokenCliente`                                | 403 `PROHIBIDO`                                              |
+| Precios y receta          | Preparar categoría y material `[newman]`                                        | 201; guarda `idCategoriaReceta` e `idMaterialReceta`         |
+| Precios y receta          | `POST ./admin/servicios` con horas y `materiales` con cantidad                  | 201 con `"2.50"`, `"3.00"` y `cotizable = true`              |
+| Precios y receta          | `PATCH ./servicios/.` con `materialIds` y `materiales` a la vez                 | 400 en `materiales`                                          |
+| Precios y receta          | `GET ./catalogo?categoriaId=` y la ficha pública, sin Authorization             | 200 con `cotizable = true`, sin horas ni cantidades          |
+| Precios y receta          | `PATCH ./servicios/.` `{ horasManoObraReferencia: null }` y catálogo            | 200 con `cotizable = false`                                  |
+| Cotizaciones              | Preparar categoría, material y dos servicios `[newman]`                         | 201; uno con receta (4 h, 2.50 × 0.75) y otro sin receta     |
+| Cotizaciones              | `GET ./admin/configuracion-precios` (solo lectura)                              | 200; calcula el valor esperado con la fórmula                |
+| Cotizaciones              | `POST {{baseUrl}}/cotizaciones/calcular` sin Authorization                      | 200 `{ valorEstimado, esEstimada: true }` exacto             |
+| Cotizaciones              | `POST ./cotizaciones/calcular` con el servicio sin receta                       | 422 `NO_COTIZABLE` «Este servicio se cotiza por WhatsApp.»   |
+| Cotizaciones              | `POST ./cotizaciones/calcular` con complejidad y cantidad inválidas             | 400 `VALIDACION`                                             |
+| Cotizaciones              | `POST ./cotizaciones` sin token / con `tokenAdmin`                              | 401 `NO_AUTENTICADO` / 403 `PROHIBIDO`                       |
+| Cotizaciones              | `POST ./cotizaciones` con `tokenCliente`                                        | 201 PENDIENTE, estimada, sin desglose; guarda `idCotizacion` |
+| Cotizaciones              | Registrar otro cliente; `GET ./cotizaciones/{{idCotizacion}}` con él            | 404 `NO_ENCONTRADO` (RN-05)                                  |
+| Cotizaciones              | `GET ./cotizaciones` (mías) y `PATCH ./{{idCotizacion}}/aceptar` pendiente      | 200 con la suya / 409 `CONFLICTO`                            |
+| Cotizaciones              | `GET ./admin/cotizaciones?estado=PENDIENTE` y `GET ./admin/cotizaciones/{{id}}` | 200; desglose con precio copiado, horas, factor y versión    |
+| Cotizaciones              | `GET ./admin/cotizaciones` con `tokenCliente`                                   | 403 `PROHIBIDO`                                              |
+| Cotizaciones              | `PATCH ./admin/cotizaciones/{{id}}/enviar` con `precioFinal` (y otra vez)       | 200 `esEstimada = false` / 409 `CONFLICTO`                   |
+| Cotizaciones              | El cliente la ve; el otro cliente intenta aceptarla                             | 200 ENVIADA / 404 `NO_ENCONTRADO`                            |
+| Cotizaciones              | `PATCH ./aceptar` y luego `PATCH ./rechazar`                                    | 200 ACEPTADA / 409 `CONFLICTO`                               |
+| Cotizaciones              | Segunda cotización: enviar sin precio y `PATCH ./rechazar`                      | 201, 200 `esEstimada = true`, 200 RECHAZADA                  |
+| Errores                   | `GET {{baseUrl}}/no-existe`                                                     | 404 `RUTA_NO_ENCONTRADA`                                     |
+| Errores                   | `POST {{baseUrl}}/health` con JSON incompleto                                   | 400 `JSON_INVALIDO`                                          |
+| Errores                   | `POST {{baseUrl}}/health` con más de 1 MB                                       | 413 `CUERPO_DEMASIADO_GRANDE`                                |
+| Errores                   | `POST {{baseUrl}}/health` con `charset=latin1`                                  | 415 `SOLICITUD_INVALIDA`                                     |
 
 Cada petición comprueba el código HTTP y la forma del cuerpo. A nivel de colección se comprueba en
 **todas** las respuestas que el `Content-Type` es JSON (salvo las imágenes de `/uploads`), que están las cabeceras de seguridad
 (`X-Content-Type-Options: nosniff`, sin `X-Powered-By`) y, en los errores, la forma
-`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **76 peticiones y 340 aserciones**.
+`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **103 peticiones y 458 aserciones**.
 
 Variables de colección que rellenan los scripts: `emailCliente` (generado en cada ejecución como
 `cliente+<marca de tiempo>@newman.creafacil.test`, el dominio reservado para los datos de prueba; ver
@@ -104,6 +119,11 @@ La carpeta **Precios y receta** añade `idConfiguracionInicial`, `configuracionI
 `configuracionReformateada` (los valores vigentes al empezar, que se reenvían tal cual y sin ceros finales para
 comprobar que **no** se crea ninguna versión), `nombreCategoriaReceta`, `idCategoriaReceta`,
 `nombreMaterialReceta`, `idMaterialReceta`, `nombreServicioReceta` e `idServicioReceta`.
+La carpeta **Cotizaciones** añade `nombreCategoriaCotiz`, `idCategoriaCotiz`, `nombreMaterialCotiz`,
+`idMaterialCotiz`, `nombreServicioCotiz`, `idServicioCotiz`, `nombreServicioWhatsapp`, `idServicioWhatsapp`,
+`idConfiguracionCotiz`, `valorEsperadoCotiz`, `manoObraEsperadaCotiz`, `idCotizacion`, `idCotizacion2`,
+`emailOtroCliente` y `tokenOtroCliente` (un segundo cliente `otro+<marca>@newman.creafacil.test` para RN-05).
+Sus cotizaciones son de los clientes de prueba: la limpieza las borra (con sus detalles) antes que el catálogo `[newman]`.
 **La colección nunca cambia la configuración de precios**: ejecutarla (aunque se corte) no deja versiones nuevas;
 el cambio de valores (201) se prueba en Vitest contra la BD de pruebas. Por si quedaran versiones con los
 valores marca de colecciones antiguas, `npm run db:limpiar-pruebas` las sigue borrando.
@@ -155,7 +175,7 @@ El cuerpo de más de 1 MB lo genera el _pre-request script_ de «Cuerpo demasiad
    el **Current value** de `adminPassword` (ver arriba).
 4. En **Collections**, abre «CreaFácil API» y pulsa **Run** (o clic derecho → _Run collection_)
    y después **Run CreaFácil API**.
-5. Deberías ver las 73 peticiones en verde y 330 pruebas superadas (_Passed_). También puedes abrir una
+5. Deberías ver las 103 peticiones en verde y 458 pruebas superadas (_Passed_). También puedes abrir una
    petición, pulsar **Send** y ver sus resultados en la pestaña **Test Results** de la respuesta.
 
 ## Ejecutarla desde la terminal con newman
@@ -176,7 +196,7 @@ con `npm run db:limpiar-pruebas`.
 
 ## Limpieza de los datos de prueba
 
-Cada ejecución registra **un cliente** con un correo del dominio reservado `@newman.creafacil.test` y
+Cada ejecución registra **dos clientes** (y **dos cotizaciones**) con un correo del dominio reservado `@newman.creafacil.test` y
 crea **dos categorías, un material y dos servicios** (con fotos; la del servicio público la borra la limpieza) con el
 prefijo reservado `[newman] `. La limpieza borra también las fotos de esos servicios (registro y archivo).
 Para que no se acumulen en tu base de datos de desarrollo:
@@ -220,6 +240,10 @@ ejecuta con `NODE_ENV=production` y no existe ningún endpoint HTTP para hacerlo
   reinicia `npm run dev` (los contadores están en memoria) o pon `LOGIN_MAX_INTENTOS=50` en tu `.env`
   mientras pruebas.
 - La CI fija `LOGIN_MAX_INTENTOS=1000`, así que nunca se bloquea.
+
+`POST /cotizaciones/calcular` (público) admite 30 peticiones por minuto e IP (`COTIZACION_CALCULO_MAX`,
+`COTIZACION_CALCULO_VENTANA_MINUTOS`; `0` lo desactiva). La colección hace 3 por ejecución; con
+`NODE_ENV=test` el límite por defecto sube a 100000.
 
 ## Al añadir un endpoint
 
