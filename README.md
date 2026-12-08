@@ -126,27 +126,29 @@ Decisiones clave:
 
 ## Variables de entorno
 
-| Variable                          | Obligatoria      | Descripción                                                                                  |
-| --------------------------------- | ---------------- | -------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                        | No               | `development`, `test` o `production` (por defecto `development`)                             |
-| `PORT`                            | No               | Puerto HTTP (por defecto `3000`)                                                             |
-| `DATABASE_URL`                    | Sí               | Cadena de conexión de PostgreSQL                                                             |
-| `JWT_SECRET`                      | Sí               | Secreto para firmar los tokens (32 caracteres o más)                                         |
-| `JWT_EXPIRES_IN`                  | No               | Duración del token: número + `s`/`m`/`h`/`d` (por defecto `8h`)                              |
-| `CORS_ORIGIN`                     | No               | Orígenes permitidos, separados por comas                                                     |
-| `LOGIN_MAX_INTENTOS`              | No               | Intentos fallidos de inicio de sesión por IP (por defecto `5`; `1000` con `NODE_ENV=test`)   |
-| `LOGIN_VENTANA_MINUTOS`           | No               | Ventana del límite de intentos en minutos, de 1 a 1440 (por defecto `15`)                    |
-| `UPLOADS_DIR`                     | No               | Carpeta de las fotos del catálogo (por defecto `uploads`, ignorada por Git)                  |
-| `PUBLIC_BASE_URL`                 | No               | Origen público de la API para las URL de las fotos (por defecto `http://localhost:<PORT>`)   |
-| `FOTO_MAX_MB`                     | No               | Tamaño máximo de una foto subida en MB, entero de 1 a 50 (por defecto `10`); más → 413       |
-| `ALMACENAMIENTO_FOTOS`            | No               | Dónde se guardan las fotos NUEVAS: `local` (por defecto) o `cloudinary`                      |
-| `CLOUDINARY_URL`                  | Con `cloudinary` | Credenciales de Cloudinary (**secreto**, solo en el `.env`)                                  |
-| `CLOUDINARY_CARPETA`              | No               | Carpeta de Cloudinary (por defecto `creafacil/servicios`)                                    |
-| `CLOUDINARY_URL_FIRMADA_SEGUNDOS` | No               | Caducidad de las URL firmadas de archivos privados, 30 a 3600 (por defecto `300`)            |
-| `PRIVADOS_DIR`                    | No               | Carpeta local de archivos privados, nunca servida (por defecto `privados`, ignorada por Git) |
-| `ADMIN_EMAIL`                     | Seed             | Correo de la administradora inicial                                                          |
-| `ADMIN_PASSWORD`                  | Seed             | Contraseña inicial (8 a 72 caracteres; se guarda como hash)                                  |
-| `ADMIN_NOMBRE`                    | No               | Nombre de la administradora (por defecto `Administradora`)                                   |
+| Variable                             | Obligatoria      | Descripción                                                                                                         |
+| ------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                           | No               | `development`, `test` o `production` (por defecto `development`)                                                    |
+| `PORT`                               | No               | Puerto HTTP (por defecto `3000`)                                                                                    |
+| `DATABASE_URL`                       | Sí               | Cadena de conexión de PostgreSQL                                                                                    |
+| `JWT_SECRET`                         | Sí               | Secreto para firmar los tokens (32 caracteres o más)                                                                |
+| `JWT_EXPIRES_IN`                     | No               | Duración del token: número + `s`/`m`/`h`/`d` (por defecto `8h`)                                                     |
+| `CORS_ORIGIN`                        | No               | Orígenes permitidos, separados por comas                                                                            |
+| `LOGIN_MAX_INTENTOS`                 | No               | Intentos fallidos de inicio de sesión por IP (por defecto `5`; `1000` con `NODE_ENV=test`)                          |
+| `LOGIN_VENTANA_MINUTOS`              | No               | Ventana del límite de intentos en minutos, de 1 a 1440 (por defecto `15`)                                           |
+| `COTIZACION_CALCULO_MAX`             | No               | Cálculos públicos de cotización por IP y ventana (por defecto `30`; `100000` con `NODE_ENV=test`; `0` = sin límite) |
+| `COTIZACION_CALCULO_VENTANA_MINUTOS` | No               | Ventana del límite del cálculo en minutos, de 1 a 1440 (por defecto `1`)                                            |
+| `UPLOADS_DIR`                        | No               | Carpeta de las fotos del catálogo (por defecto `uploads`, ignorada por Git)                                         |
+| `PUBLIC_BASE_URL`                    | No               | Origen público de la API para las URL de las fotos (por defecto `http://localhost:<PORT>`)                          |
+| `FOTO_MAX_MB`                        | No               | Tamaño máximo de una foto subida en MB, entero de 1 a 50 (por defecto `10`); más → 413                              |
+| `ALMACENAMIENTO_FOTOS`               | No               | Dónde se guardan las fotos NUEVAS: `local` (por defecto) o `cloudinary`                                             |
+| `CLOUDINARY_URL`                     | Con `cloudinary` | Credenciales de Cloudinary (**secreto**, solo en el `.env`)                                                         |
+| `CLOUDINARY_CARPETA`                 | No               | Carpeta de Cloudinary (por defecto `creafacil/servicios`)                                                           |
+| `CLOUDINARY_URL_FIRMADA_SEGUNDOS`    | No               | Caducidad de las URL firmadas de archivos privados, 30 a 3600 (por defecto `300`)                                   |
+| `PRIVADOS_DIR`                       | No               | Carpeta local de archivos privados, nunca servida (por defecto `privados`, ignorada por Git)                        |
+| `ADMIN_EMAIL`                        | Seed             | Correo de la administradora inicial                                                                                 |
+| `ADMIN_PASSWORD`                     | Seed             | Contraseña inicial (8 a 72 caracteres; se guarda como hash)                                                         |
+| `ADMIN_NOMBRE`                       | No               | Nombre de la administradora (por defecto `Administradora`)                                                          |
 
 Si falta una variable obligatoria o tiene un formato incorrecto, el servidor no arranca y muestra qué corregir.
 Las variables `ADMIN_*` solo las exige el seed (`cargarEnvSeed`): el servidor no necesita la contraseña inicial.
@@ -179,31 +181,40 @@ Las pruebas de integración leen `DATABASE_URL_TEST` de `.env.test` (ignorado po
 
 ## Endpoints
 
-| Método | Ruta                                  | Autenticación  | Descripción                                    |
-| ------ | ------------------------------------- | -------------- | ---------------------------------------------- |
-| GET    | `/api/v1`                             | No             | Nombre y versión de la API                     |
-| GET    | `/api/v1/health`                      | No             | Estado de la API y de PostgreSQL               |
-| POST   | `/api/v1/auth/registro`               | No             | Registro de clientes (RF-01)                   |
-| POST   | `/api/v1/auth/login`                  | No             | Inicio de sesión (clientes y ADMIN)            |
-| GET    | `/api/v1/auth/perfil`                 | Bearer         | Datos de la persona autenticada (RF-01)        |
-| PATCH  | `/api/v1/auth/perfil`                 | Bearer         | Editar el propio nombre y teléfono (RF-01)     |
-| GET    | `/api/v1/admin/clientes`              | Bearer + ADMIN | Listado paginado de clientes (RF-02)           |
-| GET    | `/api/v1/admin/categorias`            | Bearer + ADMIN | Categorías con recuento de servicios (RF-22)   |
-| POST   | `/api/v1/admin/categorias`            | Bearer + ADMIN | Crear una categoría (RF-22)                    |
-| GET    | `/api/v1/admin/categorias/:id`        | Bearer + ADMIN | Una categoría (RF-22)                          |
-| PATCH  | `/api/v1/admin/categorias/:id`        | Bearer + ADMIN | Editar, activar o desactivar (RF-22, RF-05)    |
-| GET    | `/api/v1/admin/materiales`            | Bearer + ADMIN | Materiales paginados (RF-22, RF-08)            |
-| POST   | `/api/v1/admin/materiales`            | Bearer + ADMIN | Crear un material con su precio (RF-08)        |
-| GET    | `/api/v1/admin/materiales/:id`        | Bearer + ADMIN | Un material (RF-22)                            |
-| PATCH  | `/api/v1/admin/materiales/:id`        | Bearer + ADMIN | Editar precio, unidad, activar o desactivar    |
-| GET    | `/api/v1/admin/servicios`             | Bearer + ADMIN | Servicios paginados con `cotizable` (RF-22)    |
-| POST   | `/api/v1/admin/servicios`             | Bearer + ADMIN | Crear un servicio con su receta (RF-08)        |
-| GET    | `/api/v1/admin/servicios/:id`         | Bearer + ADMIN | Ficha con horas y cantidades (RF-04, RF-08)    |
-| PATCH  | `/api/v1/admin/servicios/:id`         | Bearer + ADMIN | Editar, receta, activar o desactivar           |
-| GET    | `/api/v1/admin/configuracion-precios` | Bearer + ADMIN | Tarifa y factores vigentes e historial (RF-08) |
-| POST   | `/api/v1/admin/configuracion-precios` | Bearer + ADMIN | Nueva versión de la configuración (RF-08)      |
-| GET    | `/api/v1/catalogo`                    | No             | Catálogo público por categorías (RF-03)        |
-| GET    | `/api/v1/catalogo/servicios/:id`      | No             | Ficha pública de un servicio (RF-04)           |
+| Método | Ruta                                    | Autenticación      | Descripción                                                 |
+| ------ | --------------------------------------- | ------------------ | ----------------------------------------------------------- |
+| GET    | `/api/v1`                               | No                 | Nombre y versión de la API                                  |
+| GET    | `/api/v1/health`                        | No                 | Estado de la API y de PostgreSQL                            |
+| POST   | `/api/v1/auth/registro`                 | No                 | Registro de clientes (RF-01)                                |
+| POST   | `/api/v1/auth/login`                    | No                 | Inicio de sesión (clientes y ADMIN)                         |
+| GET    | `/api/v1/auth/perfil`                   | Bearer             | Datos de la persona autenticada (RF-01)                     |
+| PATCH  | `/api/v1/auth/perfil`                   | Bearer             | Editar el propio nombre y teléfono (RF-01)                  |
+| GET    | `/api/v1/admin/clientes`                | Bearer + ADMIN     | Listado paginado de clientes (RF-02)                        |
+| GET    | `/api/v1/admin/categorias`              | Bearer + ADMIN     | Categorías con recuento de servicios (RF-22)                |
+| POST   | `/api/v1/admin/categorias`              | Bearer + ADMIN     | Crear una categoría (RF-22)                                 |
+| GET    | `/api/v1/admin/categorias/:id`          | Bearer + ADMIN     | Una categoría (RF-22)                                       |
+| PATCH  | `/api/v1/admin/categorias/:id`          | Bearer + ADMIN     | Editar, activar o desactivar (RF-22, RF-05)                 |
+| GET    | `/api/v1/admin/materiales`              | Bearer + ADMIN     | Materiales paginados (RF-22, RF-08)                         |
+| POST   | `/api/v1/admin/materiales`              | Bearer + ADMIN     | Crear un material con su precio (RF-08)                     |
+| GET    | `/api/v1/admin/materiales/:id`          | Bearer + ADMIN     | Un material (RF-22)                                         |
+| PATCH  | `/api/v1/admin/materiales/:id`          | Bearer + ADMIN     | Editar precio, unidad, activar o desactivar                 |
+| GET    | `/api/v1/admin/servicios`               | Bearer + ADMIN     | Servicios paginados con `cotizable` (RF-22)                 |
+| POST   | `/api/v1/admin/servicios`               | Bearer + ADMIN     | Crear un servicio con su receta (RF-08)                     |
+| GET    | `/api/v1/admin/servicios/:id`           | Bearer + ADMIN     | Ficha con horas y cantidades (RF-04, RF-08)                 |
+| PATCH  | `/api/v1/admin/servicios/:id`           | Bearer + ADMIN     | Editar, receta, activar o desactivar                        |
+| GET    | `/api/v1/admin/configuracion-precios`   | Bearer + ADMIN     | Tarifa y factores vigentes e historial (RF-08)              |
+| POST   | `/api/v1/admin/configuracion-precios`   | Bearer + ADMIN     | Nueva versión de la configuración (RF-08)                   |
+| GET    | `/api/v1/catalogo`                      | No                 | Catálogo público por categorías (RF-03)                     |
+| POST   | `/api/v1/cotizaciones/calcular`         | No (límite por IP) | Valor estimado sin guardar (RF-07)                          |
+| POST   | `/api/v1/cotizaciones`                  | Bearer + CLIENTE   | Guardar una cotización PENDIENTE (RF-06, RF-09)             |
+| GET    | `/api/v1/cotizaciones`                  | Bearer + CLIENTE   | Mis cotizaciones, paginadas (RN-05)                         |
+| GET    | `/api/v1/cotizaciones/:id`              | Bearer + CLIENTE   | Una cotización mía (ajena → 404)                            |
+| PATCH  | `/api/v1/cotizaciones/:id/aceptar`      | Bearer + CLIENTE   | Aceptar una ENVIADA (RF-11)                                 |
+| PATCH  | `/api/v1/cotizaciones/:id/rechazar`     | Bearer + CLIENTE   | Rechazar una ENVIADA (RF-11)                                |
+| GET    | `/api/v1/admin/cotizaciones`            | Bearer + ADMIN     | Cotizaciones con su estado, filtro `estado` (RF-09)         |
+| GET    | `/api/v1/admin/cotizaciones/:id`        | Bearer + ADMIN     | Detalle con desglose completo (RF-07, RN-02)                |
+| PATCH  | `/api/v1/admin/cotizaciones/:id/enviar` | Bearer + ADMIN     | Enviar al cliente, con precio final opcional (RF-11, RN-01) |
+| GET    | `/api/v1/catalogo/servicios/:id`        | No                 | Ficha pública de un servicio (RF-04)                        |
 
 `GET /api/v1/health` comprueba la base de datos con `SELECT 1` (rutas → controlador → servicio →
 repositorio). Si responde, devuelve **200**:
@@ -1044,6 +1055,77 @@ Exige exactamente uno de los dos argumentos (sin ninguno o con ambos falla sin t
 `DATABASE_URL` del `.env` (no la imprime) y muestra una fila por versión con la acción (`BORRAR` /
 `CONSERVAR`), el motivo y, al final, «Se borrarían N versiones; se conservarían M.». No se ejecuta
 automáticamente tras Postman. La lógica está en `src/modules/configuracion-precios/depuracion-versiones.ts`.
+
+## Cotizaciones (RF-06, RF-07, RF-09, RF-11, RN-01, RN-02, RN-05)
+
+Módulo `src/modules/cotizaciones` (rutas → controlador → servicio → repositorio; fórmula pura en
+`calculo.ts`). **Sin migración**: usa las tablas `cotizaciones` y `detalles_cotizacion_materiales` del modelo 0.4.
+
+### Fórmula del valor estimado (RF-07)
+
+Usa la **receta** del servicio (horas de mano de obra y cantidad referencial de cada material ACTIVO con cantidad > 0)
+y la **versión VIGENTE** de la configuración de precios (tarifa por hora y factor de la complejidad elegida):
+
+```text
+por cada material:   cantidad = cantidadReferencial × cantidad del encargo
+                     subtotal = redondeo(cantidad × precioUnitario)
+subtotalMateriales = Σ subtotal
+costoManoObra      = redondeo(horasManoObraReferencia × cantidad del encargo × costoManoObraHora)
+valorEstimado      = redondeo((subtotalMateriales + costoManoObra) × factorComplejidad)
+```
+
+- Cálculo con **enteros** (centésimas en `BigInt`), nunca con `float`; `redondeo` = a centavos _half-up_ (0.005 → 0.01).
+  Se redondea cada línea para que el desglose sume exactamente el total. Mismos parámetros → mismo valor.
+- Las medidas (`anchoCm`, `altoCm`) se **guardan** pero **no** cambian el cálculo. `cantidad`: entero de 1 a 100.
+- `materialIds` (opcional): el cliente elige entre los materiales habituales; sin él se usan todos los de la receta.
+  Las cantidades siempre salen de la receta. Un material ajeno a la receta → 400 en `materialIds.<n>`.
+- Ejemplo: receta 4 h y 2.50 pliegos a 0.75; tarifa 5.00, MEDIA 1.25, cantidad 2 →
+  materiales 5.00 × 0.75 = 3.75; mano de obra 4 × 2 × 5.00 = 40.00; (3.75 + 40.00) × 1.25 = **54.69**.
+
+### Reglas
+
+| Caso                                                                                   | Respuesta                                                                                         |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Servicio inexistente, inactivo o de una categoría inactiva                             | 404 `NO_ENCONTRADO`                                                                               |
+| Servicio sin receta completa (regla «cotizable» de la 3.1) o sin configuración vigente | 422 `NO_COTIZABLE` «Este servicio se cotiza por WhatsApp.»                                        |
+| Encargo cuyos importes no caben en `Decimal(12, 2)`                                    | 422 `NO_COTIZABLE` (pide escribir por WhatsApp)                                                   |
+| Transición de estado no permitida                                                      | 409 `CONFLICTO` («Solo se puede aceptar una cotización enviada. Esta cotización está pendiente.») |
+| Cotización de otro cliente                                                             | 404 `NO_ENCONTRADO` (RN-05: no revela que existe)                                                 |
+| Cliente en `/admin/cotizaciones` / administradora en `/cotizaciones`                   | 403 `PROHIBIDO`                                                                                   |
+| Más de `COTIZACION_CALCULO_MAX` cálculos por IP en la ventana                          | 429 `DEMASIADOS_INTENTOS`                                                                         |
+
+- **RN-01**: toda cotización nace con `esEstimada: true`. Solo deja de serlo cuando la administradora la envía con `precioFinal`.
+- **RN-02**: se guardan la `configuracionPreciosId` usada y COPIAS de horas, tarifa, factor, subtotales y del precio unitario de
+  cada material (`detalles_cotizacion_materiales`). Cambiar después precios, receta o configuración no la altera.
+- Crear la cotización y sus detalles es una sola sentencia anidada de Prisma (transacción: todo o nada).
+- Los cambios de estado son atómicos (`updateMany` con el estado de origen en el `WHERE`): si llegan dos a la vez, solo uno gana.
+
+### Estados (DERCAS)
+
+```text
+PENDIENTE --(admin: PATCH /admin/cotizaciones/:id/enviar)--> ENVIADA --(cliente: /aceptar)--> ACEPTADA
+                                                                 \--(cliente: /rechazar)--> RECHAZADA
+```
+
+`enviar` acepta `{ precioFinal?, observacionesAdmin? }` (cuerpo estricto) y guarda `enviadaEn`; aceptar/rechazar guardan `respondidaEn`.
+
+### Qué ve cada rol
+
+- **Público** (`POST /cotizaciones/calcular`, cuerpo `{ servicioId, complejidad: BAJA|MEDIA|ALTA, cantidad, anchoCm?, altoCm?,
+materialIds?, detallesDiseno? }`): solo `{ "valorEstimado": "54.69", "esEstimada": true }`. No guarda nada.
+- **Cliente** (`POST /cotizaciones` con `detallesDiseno` obligatorio de 10 a 2000 caracteres; listados y detalle):
+  `{ id, servicio: { id, nombre }, complejidad, cantidad, anchoCm, altoCm, detallesDiseno, estado, esEstimada, valorEstimado,
+precioFinal, observacionesAdmin, creadaEn, enviadaEn, respondidaEn }` — **sin desglose**.
+- **Administradora**: el listado añade `cliente: { id, nombre, email }`; el detalle añade
+  `desglose: { materiales: [{ materialId, nombre, unidad, cantidad, precioUnitario, subtotal }], subtotalMateriales, horasManoObra,
+costoManoObraHora, costoManoObra, factorComplejidad, valorEstimado, configuracionPrecios: { id, vigenteDesde } }`.
+
+Listados: `?pagina=&porPagina=&estado=PENDIENTE|ENVIADA|ACEPTADA|RECHAZADA` → `{ datos, paginacion }`, de la más reciente a la más antigua.
+
+### Pendiente (fuera del alcance de la 3.2)
+
+PDF de la cotización, notificaciones FCM (RF-20), conversión a pedido (RF-12, Fase 4), solicitudes con imágenes (RF-10),
+pagos y las pantallas Flutter (3.3b panel, 3.4a/3.4b app).
 
 ## Formato de errores
 
