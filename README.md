@@ -151,25 +151,26 @@ Las pruebas de integración leen `DATABASE_URL_TEST` de `.env.test` (ignorado po
 
 ## Comandos
 
-| Comando                      | Qué hace                                               |
-| ---------------------------- | ------------------------------------------------------ |
-| `npm run dev`                | Servidor en modo desarrollo con recarga automática     |
-| `npm run build`              | Compila TypeScript en `dist/`                          |
-| `npm start`                  | Ejecuta la versión compilada                           |
-| `npm run lint`               | Revisa el código con ESLint                            |
-| `npm run format`             | Formatea el código con Prettier                        |
-| `npm run typecheck`          | Comprueba los tipos sin compilar                       |
-| `npm test`                   | Ejecuta todas las pruebas (Vitest + Supertest)         |
-| `npm run test:unit`          | Solo las pruebas unitarias (sin base de datos)         |
-| `npm run test:integracion`   | Solo las de integración (contra `creafacil_test`)      |
-| `npm run test:coverage`      | Todas las pruebas con informe de cobertura             |
-| `npm run test:postman`       | Colección de Postman con newman (servidor en 3000)     |
-| `npm run prisma:generate`    | Genera el cliente de Prisma                            |
-| `npm run db:migrate`         | Crea/aplica migraciones en desarrollo                  |
-| `npm run db:deploy`          | Aplica las migraciones pendientes (CI/producción)      |
-| `npm run db:seed`            | Carga los datos base (idempotente)                     |
-| `npm run db:limpiar-pruebas` | Borra los clientes de prueba de newman (ver «Pruebas») |
-| `npm run db:studio`          | Abre Prisma Studio para ver los datos                  |
+| Comando                                             | Qué hace                                                                                      |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `npm run dev`                                       | Servidor en modo desarrollo con recarga automática                                            |
+| `npm run build`                                     | Compila TypeScript en `dist/`                                                                 |
+| `npm start`                                         | Ejecuta la versión compilada                                                                  |
+| `npm run lint`                                      | Revisa el código con ESLint                                                                   |
+| `npm run format`                                    | Formatea el código con Prettier                                                               |
+| `npm run typecheck`                                 | Comprueba los tipos sin compilar                                                              |
+| `npm test`                                          | Ejecuta todas las pruebas (Vitest + Supertest)                                                |
+| `npm run test:unit`                                 | Solo las pruebas unitarias (sin base de datos)                                                |
+| `npm run test:integracion`                          | Solo las de integración (contra `creafacil_test`)                                             |
+| `npm run test:coverage`                             | Todas las pruebas con informe de cobertura                                                    |
+| `npm run test:postman`                              | Colección de Postman con newman (servidor en 3000)                                            |
+| `npm run prisma:generate`                           | Genera el cliente de Prisma                                                                   |
+| `npm run db:migrate`                                | Crea/aplica migraciones en desarrollo                                                         |
+| `npm run db:deploy`                                 | Aplica las migraciones pendientes (CI/producción)                                             |
+| `npm run db:seed`                                   | Carga los datos base (idempotente)                                                            |
+| `npm run db:limpiar-pruebas`                        | Borra los clientes de prueba de newman (ver «Pruebas»)                                        |
+| `npm run db:studio`                                 | Abre Prisma Studio para ver los datos                                                         |
+| `npm run db:depurar-versiones-precios -- --simular` | Muestra las versiones de precios duplicadas que se borrarían (ver «Configuración de precios») |
 
 ## Endpoints
 
@@ -960,6 +961,23 @@ vigente (`vigenteHasta = ahora`) y crea la nueva (`vigenteDesde = ahora`, `cread
 (`pg_advisory_xact_lock`): si dos peticiones llegan a la vez, la segunda espera a la primera y cierra la versión
 que esta acaba de crear. Nunca quedan dos versiones vigentes (hay una prueba con 5 POST simultáneos) y cada
 versión cerrada termina exactamente cuando empieza la siguiente. No hizo falta ninguna migración.
+
+### Depurar versiones duplicadas (`npm run db:depurar-versiones-precios`)
+
+Cada «volver atrás» (y cada ejecución de newman) deja versiones cerradas con los mismos valores que la
+siguiente. El script (opción A) ordena las versiones por `vigenteDesde` y **borra** una versión solo si:
+está **cerrada** (la vigente nunca se borra), su tarifa y sus tres factores son **idénticos a los de la
+siguiente** y **no tiene cotizaciones** (las versiones con cotizaciones nunca se tocan, RN-02).
+
+```sh
+npm run db:depurar-versiones-precios -- --simular   # SIEMPRE primero: tabla de lo que haría, sin escribir nada
+npm run db:depurar-versiones-precios -- --aplicar   # borra en una transacción, volviendo a comprobar todo
+```
+
+Exige exactamente uno de los dos argumentos (sin ninguno o con ambos falla sin tocar nada). Usa la
+`DATABASE_URL` del `.env` (no la imprime) y muestra una fila por versión con la acción (`BORRAR` /
+`CONSERVAR`), el motivo y, al final, «Se borrarían N versiones; se conservarían M.». No se ejecuta
+automáticamente tras Postman. La lógica está en `src/modules/configuracion-precios/depuracion-versiones.ts`.
 
 ## Formato de errores
 
