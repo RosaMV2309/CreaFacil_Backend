@@ -5,7 +5,8 @@
  */
 import { config } from 'dotenv';
 
-import { crearAlmacenamientoDisco } from '../src/shared/almacenamiento/disco.js';
+import { cargarConfigAlmacenamiento } from '../src/config/env.js';
+import { crearAlmacenamientoSegunConfig } from '../src/shared/almacenamiento/seleccion.js';
 import { crearClientePrisma } from '../src/shared/database/prisma.js';
 import { ejecutarCli } from './limpieza-datos-prueba.js';
 
@@ -13,11 +14,12 @@ config({ quiet: true });
 
 process.exitCode = await ejecutarCli(process.argv.slice(2), process.env, {
   crearPrisma: crearClientePrisma,
-  // Las fotos de los servicios de prueba se borran de la misma carpeta que usa la API.
+  // Las fotos de los servicios de prueba se borran del mismo almacenamiento que usa la API: las del
+  // disco de UPLOADS_DIR y, si CLOUDINARY_URL está en el .env, las de Cloudinary (prefijo cloudinary:).
   crearAlmacenamiento: (entorno) =>
-    crearAlmacenamientoDisco({
-      carpeta: entorno.UPLOADS_DIR?.trim() || 'uploads',
-      urlBase: 'http://localhost',
+    crearAlmacenamientoSegunConfig({
+      ...cargarConfigAlmacenamiento(entorno),
+      PUBLIC_BASE_URL: 'http://localhost',
     }),
   escribir: (linea) => {
     console.info(linea);

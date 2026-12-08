@@ -45,7 +45,7 @@ export function crearAlmacenamientoMemoria(
     archivos,
     guardar: ({ clave, contenido }) => {
       archivos.set(clave, contenido);
-      return Promise.resolve();
+      return Promise.resolve({ clave, url: `${urlBase}/${clave}` });
     },
     eliminar: (clave) => {
       archivos.delete(clave);

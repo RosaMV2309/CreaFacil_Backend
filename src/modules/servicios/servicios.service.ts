@@ -84,7 +84,9 @@ export interface ServiciosService {
 
 /** URL pública de una foto: la calcula el almacenamiento si el archivo es suyo. */
 export function urlDeFoto(foto: FotoGuardada, almacenamiento: AlmacenamientoArchivos): string {
-  return foto.clave === null ? foto.url : almacenamiento.urlPublica(foto.clave);
+  // Sin URL calculable (proveedor no configurado, p. ej. Cloudinary tras volver a `local` sin
+  // CLOUDINARY_URL) se usa la URL guardada al subirla.
+  return foto.clave === null ? foto.url : (almacenamiento.urlPublica(foto.clave) ?? foto.url);
 }
 
 export function fotoARespuesta(

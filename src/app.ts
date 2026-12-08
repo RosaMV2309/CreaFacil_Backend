@@ -8,7 +8,7 @@ import {
   type AlmacenamientoArchivos,
   RUTA_PUBLICA_ARCHIVOS,
 } from './shared/almacenamiento/almacenamiento.js';
-import { crearAlmacenamientoDisco } from './shared/almacenamiento/disco.js';
+import { crearAlmacenamientoSegunConfig } from './shared/almacenamiento/seleccion.js';
 import type { PrismaClient } from './shared/database/prisma.js';
 import { manejador404, manejadorErrores } from './shared/errors/index.js';
 import { registroPeticiones } from './shared/middlewares/request-logger.js';
@@ -29,15 +29,13 @@ export interface DependenciasApp {
   limitadorLogin?: RequestHandler;
   /**
    * Almacenamiento de las fotos del catálogo (interfaz intercambiable, RF-04). Si no se inyecta, se
-   * usa el disco local en `UPLOADS_DIR` con URL públicas `${PUBLIC_BASE_URL}/uploads/<archivo>`.
+   * elige con ALMACENAMIENTO_FOTOS (disco local por defecto o Cloudinary; ver `seleccion.ts`).
    */
   almacenamiento?: AlmacenamientoArchivos;
 }
 
 export function crearApp(env: Env, dependencias: DependenciasApp): Express {
-  const almacenamiento =
-    dependencias.almacenamiento ??
-    crearAlmacenamientoDisco({ carpeta: env.UPLOADS_DIR, urlBase: env.PUBLIC_BASE_URL });
+  const almacenamiento = dependencias.almacenamiento ?? crearAlmacenamientoSegunConfig(env);
   const app = express();
 
   app.disable('x-powered-by');

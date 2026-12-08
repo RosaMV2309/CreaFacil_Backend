@@ -720,9 +720,12 @@ describe('reglas de las fotos (repositorio y almacenamiento falsos)', () => {
       contar: vi.fn(() => Promise.resolve(0)),
       agregar: vi.fn(() => Promise.resolve({ ok: true as const, foto: foto(ID, 0) })),
       ordenar: vi.fn(() => Promise.resolve({ ok: true as const, fotos: [foto(ID, 0)] })),
-      eliminar: vi.fn(() =>
-        Promise.resolve({ ok: true as const, borrada: foto(ID, 0), fotos: [foto(ID2, 0)] }),
-      ),
+      // Como el real: ejecuta `alBorrar` antes de «confirmar»; si lanza, no hay borrado.
+      eliminar: vi.fn<FotosRepository['eliminar']>(async (_servicioId, _fotoId, alBorrar) => {
+        const borrada = foto(ID, 0);
+        await alBorrar?.(borrada);
+        return { ok: true as const, borrada, fotos: [foto(ID2, 0)] };
+      }),
       ...cambios,
     };
     const avisar = vi.fn();
@@ -896,12 +899,11 @@ describe('reglas de las fotos (repositorio y almacenamiento falsos)', () => {
         contar: () => Promise.resolve(0),
         agregar: () => Promise.resolve({ ok: false, motivo: 'limite' }),
         ordenar: () => Promise.resolve({ ok: false, motivo: 'no-existe' }),
-        eliminar: () =>
-          Promise.resolve({
-            ok: true,
-            borrada: { id: ID, clave: null, url: 'https://x.test/a.png', orden: 0 },
-            fotos: [],
-          }),
+        eliminar: async (_servicioId, _fotoId, alBorrar) => {
+          const borrada = { id: ID, clave: null, url: 'https://x.test/a.png', orden: 0 };
+          await alBorrar?.(borrada);
+          return { ok: true, borrada, fotos: [] };
+        },
       },
       almacenamiento,
       uuid: () => UUID_FIJO,
