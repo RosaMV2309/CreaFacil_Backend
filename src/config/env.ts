@@ -1,7 +1,16 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+import { resolve, sep } from 'node:path';
+
 import { FOTO_MAX_MB_POR_DEFECTO } from '../shared/almacenamiento/almacenamiento.js';
+import {
+  CADUCIDAD_URL_FIRMADA_POR_DEFECTO,
+  CARPETA_CLOUDINARY_POR_DEFECTO,
+  type CredencialesCloudinary,
+  FORMATO_CARPETA_CLOUDINARY,
+  leerCloudinaryUrl,
+} from '../shared/almacenamiento/cloudinary.js';
 
 const urlBaseDatos = z
   .string({ error: 'DATABASE_URL es obligatoria' })
@@ -14,6 +23,109 @@ export const LOGIN_MAX_INTENTOS_POR_DEFECTO = 5;
  * pruebas automáticas (Vitest, newman) puedan repetirse sin quedar bloqueadas.
  */
 export const LOGIN_MAX_INTENTOS_EN_PRUEBAS = 1000;
+
+/** Carpeta local (relativa a la de arranque o absoluta). */
+const carpetaLocal = (nombre: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, `${nombre} no puede estar vacía`)
+    .refine((valor) => !valor.includes('\0'), `${nombre} no es una ruta válida`);
+
+export const MENSAJE_FALTA_CLOUDINARY_URL =
+  'falta CLOUDINARY_URL: es obligatoria con ALMACENAMIENTO_FOTOS=cloudinary. Cópiala del panel de Cloudinary (API Keys) en el .env, o usa ALMACENAMIENTO_FOTOS=local.';
+export const MENSAJE_FORMATO_CLOUDINARY_URL =
+  'CLOUDINARY_URL no tiene el formato cloudinary://<api_key>:<api_secret>@<cloud_name>. Cópiala tal cual del panel de Cloudinary.';
+
+/**
+ * Variables del almacenamiento de archivos (RF-04; 2.9). También las usa la limpieza de datos de
+ * prueba (`cargarConfigAlmacenamiento`) para borrar las fotos de prueba del proveedor correcto.
+ * Los mensajes de error NUNCA incluyen el valor de CLOUDINARY_URL.
+ */
+const camposAlmacenamiento = {
+  /**
+   * Carpeta donde el almacenamiento en disco guarda las fotos del catálogo (RF-04). Relativa a la
+   * carpeta desde la que se arranca la API o absoluta. Está en .gitignore.
+   */
+  UPLOADS_DIR: carpetaLocal('UPLOADS_DIR').default('uploads'),
+  /** Carpeta de los archivos PRIVADOS en disco (nunca servida). Fuera de UPLOADS_DIR. */
+  PRIVADOS_DIR: carpetaLocal('PRIVADOS_DIR').default('privados'),
+  /** Dónde se guardan las fotos NUEVAS: `local` (disco, por defecto) o `cloudinary`. */
+  ALMACENAMIENTO_FOTOS: z
+    .enum(['local', 'cloudinary'], {
+      error: 'ALMACENAMIENTO_FOTOS debe ser «local» o «cloudinary»',
+    })
+    .default('local'),
+  /** Credenciales de Cloudinary (secreto: solo en el .env). Vacía = ausente. */
+  CLOUDINARY_URL: z.preprocess(
+    (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
+    z
+      .string({ error: MENSAJE_FORMATO_CLOUDINARY_URL })
+      .refine((valor) => leerCloudinaryUrl(valor) !== null, MENSAJE_FORMATO_CLOUDINARY_URL)
+      .optional(),
+  ),
+  /** Carpeta de Cloudinary para las fotos del catálogo. */
+  CLOUDINARY_CARPETA: z
+    .string()
+    .trim()
+    .max(100, 'CLOUDINARY_CARPETA no puede superar 100 caracteres')
+    .regex(
+      FORMATO_CARPETA_CLOUDINARY,
+      'CLOUDINARY_CARPETA solo admite letras, números, «_» y «-» separados por «/» (p. ej. creafacil/servicios)',
+    )
+    .default(CARPETA_CLOUDINARY_POR_DEFECTO),
+  /** Caducidad de las URL firmadas de los archivos privados, en segundos (30 a 3600). */
+  CLOUDINARY_URL_FIRMADA_SEGUNDOS: z.coerce
+    .number({ error: 'CLOUDINARY_URL_FIRMADA_SEGUNDOS debe ser un número entero de segundos' })
+    .int('CLOUDINARY_URL_FIRMADA_SEGUNDOS debe ser un número entero de segundos')
+    .min(30, 'CLOUDINARY_URL_FIRMADA_SEGUNDOS debe ser al menos 30')
+    .max(3600, 'CLOUDINARY_URL_FIRMADA_SEGUNDOS no puede superar 3600 (una hora)')
+    .default(CADUCIDAD_URL_FIRMADA_POR_DEFECTO),
+};
+
+interface DatosAlmacenamiento {
+  ALMACENAMIENTO_FOTOS: 'local' | 'cloudinary';
+  CLOUDINARY_URL?: string | undefined;
+  UPLOADS_DIR: string;
+  PRIVADOS_DIR: string;
+}
+
+/** Reglas entre variables: Cloudinary exige CLOUDINARY_URL; los privados, fuera de la carpeta pública. */
+function comprobarAlmacenamiento(env: DatosAlmacenamiento, ctx: z.RefinementCtx): void {
+  if (env.ALMACENAMIENTO_FOTOS === 'cloudinary' && env.CLOUDINARY_URL === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['CLOUDINARY_URL'],
+      message: MENSAJE_FALTA_CLOUDINARY_URL,
+    });
+  }
+  const publica = resolve(env.UPLOADS_DIR);
+  const privada = resolve(env.PRIVADOS_DIR);
+  const dentro = (a: string, b: string) => a === b || a.startsWith(b + sep);
+  if (dentro(privada, publica) || dentro(publica, privada)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['PRIVADOS_DIR'],
+      message:
+        'PRIVADOS_DIR debe ser una carpeta distinta de UPLOADS_DIR y no estar dentro de ella',
+    });
+  }
+}
+
+/** Sustituye CLOUDINARY_URL por sus credenciales ya separadas (`undefined` si no hay). */
+function credencialesCloudinary(url: string | undefined): {
+  CLOUDINARY: CredencialesCloudinary | undefined;
+} {
+  return { CLOUDINARY: url === undefined ? undefined : (leerCloudinaryUrl(url) ?? undefined) };
+}
+
+const esquemaAlmacenamiento = z
+  .object(camposAlmacenamiento)
+  .superRefine(comprobarAlmacenamiento)
+  .transform(({ CLOUDINARY_URL, ...config }) => ({
+    ...config,
+    ...credencialesCloudinary(CLOUDINARY_URL),
+  }));
 
 const esquemaEnv = z
   .object({
@@ -51,16 +163,6 @@ const esquemaEnv = z
       .max(1440, 'LOGIN_VENTANA_MINUTOS no puede superar 1440 (un día)')
       .default(15),
     /**
-     * Carpeta donde el almacenamiento en disco guarda las fotos del catálogo (RF-04). Relativa a la
-     * carpeta desde la que se arranca la API o absoluta. Está en .gitignore.
-     */
-    UPLOADS_DIR: z
-      .string()
-      .trim()
-      .min(1, 'UPLOADS_DIR no puede estar vacía')
-      .refine((valor) => !valor.includes('\0'), 'UPLOADS_DIR no es una ruta válida')
-      .default('uploads'),
-    /**
      * Origen público de la API (sin barra final ni ruta), con el que se construyen las URL ABSOLUTAS
      * de las fotos: `${PUBLIC_BASE_URL}/uploads/<archivo>`. Por defecto `http://localhost:${PORT}`.
      */
@@ -85,9 +187,12 @@ const esquemaEnv = z
       .min(1, 'FOTO_MAX_MB debe ser al menos 1')
       .max(50, 'FOTO_MAX_MB no puede superar 50')
       .default(FOTO_MAX_MB_POR_DEFECTO),
+    ...camposAlmacenamiento,
   })
-  .transform((env) => ({
+  .superRefine(comprobarAlmacenamiento)
+  .transform(({ CLOUDINARY_URL, ...env }) => ({
     ...env,
+    ...credencialesCloudinary(CLOUDINARY_URL),
     PUBLIC_BASE_URL: env.PUBLIC_BASE_URL ?? `http://localhost:${env.PORT}`,
     LOGIN_MAX_INTENTOS:
       env.LOGIN_MAX_INTENTOS ??
@@ -134,6 +239,15 @@ function validar<T extends z.ZodType>(esquema: T, fuente: NodeJS.ProcessEnv): z.
 
 export function cargarEnv(fuente: NodeJS.ProcessEnv = process.env): Env {
   return validar(esquemaEnv, fuente);
+}
+
+export type ConfigAlmacenamientoEnv = z.infer<typeof esquemaAlmacenamiento>;
+
+/** Solo las variables del almacenamiento (la usa la limpieza de datos de prueba). */
+export function cargarConfigAlmacenamiento(
+  fuente: NodeJS.ProcessEnv = process.env,
+): ConfigAlmacenamientoEnv {
+  return validar(esquemaAlmacenamiento, fuente);
 }
 
 export function cargarEnvSeed(fuente: NodeJS.ProcessEnv = process.env): EnvSeed {

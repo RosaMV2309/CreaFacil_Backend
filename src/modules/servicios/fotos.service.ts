@@ -1,6 +1,7 @@
 import {
   type AlmacenamientoArchivos,
   detectarTipoImagen,
+  ErrorAlmacenamientoExterno,
   generarClave,
   TAMANO_MAXIMO_FOTO,
 } from '../../shared/almacenamiento/almacenamiento.js';
@@ -97,11 +98,14 @@ export function crearFotosService({
   const aRespuesta = (fotos: FotoGuardada[]) =>
     fotos.map((foto) => fotoARespuesta(foto, almacenamiento));
 
-  /** Borra un archivo sin hacer fallar la petición: un archivo huérfano es menos grave que un registro sin archivo. */
-  async function borrarArchivo(clave: string | null): Promise<void> {
-    if (clave === null) {
-      return;
+  async function borrarArchivoOFallar(clave: string | null): Promise<void> {
+    if (clave !== null) {
+      await almacenamiento.eliminar(clave);
     }
+  }
+
+  /** Borra un archivo sin hacer fallar la petición: un archivo huérfano es menos grave que un registro sin archivo. */
+  async function borrarArchivo(clave: string): Promise<void> {
     try {
       await almacenamiento.eliminar(clave);
     } catch (error) {
@@ -139,18 +143,23 @@ export function crearFotosService({
         throw error;
       }
 
-      const clave = generarClave(imagen, uuid);
-      await almacenamiento.guardar({
-        clave,
+      // 1.º el almacenamiento y 2.º la BD: si el almacenamiento falla (p. ej. Cloudinary, 502) no
+      // queda ningún registro; si falla la BD, se borra el archivo recién subido.
+      const guardado = await almacenamiento.guardar({
+        clave: generarClave(imagen, uuid),
         contenido: imagen.contenido,
         tipoMime: imagen.tipoMime,
       });
+      const clave = guardado.clave;
       try {
+        if (guardado.url === null) {
+          throw new Error('El almacenamiento no devolvió la URL pública de la foto.');
+        }
         const resultado = await repositorio.agregar(
           servicioId,
           {
             clave,
-            url: almacenamiento.urlPublica(clave),
+            url: guardado.url,
             tipoMime: imagen.tipoMime,
             tamanoBytes: imagen.contenido.length,
           },
@@ -183,14 +192,26 @@ export function crearFotosService({
     },
 
     eliminar: async (servicioId, fotoId) => {
-      const resultado = await repositorio.eliminar(servicioId, fotoId);
+      // El archivo se borra DENTRO de la transacción, antes de confirmarla (2.9): si el proveedor
+      // externo falla (ErrorAlmacenamientoExterno → 502/503), la transacción se revierte y la foto
+      // sigue intacta en la BD y en el almacenamiento (se puede reintentar). Otros fallos (p. ej. un
+      // archivo del disco que no se puede borrar) solo se avisan: un archivo huérfano es menos
+      // grave que una foto sin archivo. El borrado es idempotente, así que reintentar es seguro.
+      const resultado = await repositorio.eliminar(servicioId, fotoId, async ({ clave }) => {
+        try {
+          await borrarArchivoOFallar(clave);
+        } catch (error) {
+          if (error instanceof ErrorAlmacenamientoExterno) {
+            throw error;
+          }
+          avisar(`No se pudo borrar el archivo ${String(clave)} del almacenamiento.`, error);
+        }
+      });
       if (!resultado.ok) {
         throw AppError.noEncontrado(
           resultado.motivo === 'no-existe' ? MENSAJE_NO_EXISTE : MENSAJE_FOTO_NO_EXISTE,
         );
       }
-      // Primero el registro (ya confirmado) y después el archivo.
-      await borrarArchivo(resultado.borrada.clave);
       return aRespuesta(resultado.fotos);
     },
   };

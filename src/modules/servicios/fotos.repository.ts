@@ -33,9 +33,23 @@ export interface FotosRepository {
   agregar(servicioId: string, datos: DatosFotoNueva, maximo: number): Promise<ResultadoAgregar>;
   /** `fotoIds` debe tener exactamente los ids de las fotos del servicio. */
   ordenar(servicioId: string, fotoIds: readonly string[]): Promise<ResultadoOrdenar>;
-  /** Borra el registro y renumera las demás sin huecos. */
-  eliminar(servicioId: string, fotoId: string): Promise<ResultadoEliminar>;
+  /**
+   * Borra el registro y renumera las demás sin huecos. `alBorrar` se ejecuta DENTRO de la
+   * transacción, antes de confirmarla (2.9): si lanza un error, la transacción se revierte y la foto
+   * sigue intacta en la BD.
+   */
+  eliminar(
+    servicioId: string,
+    fotoId: string,
+    alBorrar?: (borrada: FotoGuardada) => Promise<void>,
+  ): Promise<ResultadoEliminar>;
 }
+
+/**
+ * Tiempo máximo de la transacción de borrado: incluye la llamada al almacenamiento externo
+ * (Cloudinary, con su propio límite de 30 s). Prisma corta por defecto a los 5 s.
+ */
+export const TIEMPO_MAXIMO_BORRADO_MS = 45_000;
 
 const SELECCION_FOTO = { id: true, clave: true, url: true, orden: true } as const;
 const ORDEN = [{ orden: 'asc' as const }, { createdAt: 'asc' as const }];
@@ -97,33 +111,34 @@ export function crearFotosRepository(prisma: PrismaClient): FotosRepository {
         return { ok: true, fotos: await renumerar(tx, servicioId, fotoIds) };
       }),
 
-    eliminar: (servicioId, fotoId) =>
-      prisma.$transaction(async (tx): Promise<ResultadoEliminar> => {
-        if (!(await bloquearServicio(tx, servicioId))) {
-          return { ok: false, motivo: 'no-existe' };
-        }
-        const borrada = await tx.imagenServicio.findFirst({
-          where: { id: fotoId, servicioId },
-          select: SELECCION_FOTO,
-        });
-        if (!borrada) {
-          return { ok: false, motivo: 'foto-no-existe' };
-        }
-        await tx.imagenServicio.delete({ where: { id: fotoId } });
-        const restantes = await tx.imagenServicio.findMany({
-          where: { servicioId },
-          select: { id: true },
-          orderBy: ORDEN,
-        });
-        return {
-          ok: true,
-          borrada,
-          fotos: await renumerar(
+    eliminar: (servicioId, fotoId, alBorrar) =>
+      prisma.$transaction(
+        async (tx): Promise<ResultadoEliminar> => {
+          if (!(await bloquearServicio(tx, servicioId))) {
+            return { ok: false, motivo: 'no-existe' };
+          }
+          const borrada = await tx.imagenServicio.findFirst({
+            where: { id: fotoId, servicioId },
+            select: SELECCION_FOTO,
+          });
+          if (!borrada) {
+            return { ok: false, motivo: 'foto-no-existe' };
+          }
+          await tx.imagenServicio.delete({ where: { id: fotoId } });
+          const restantes = await tx.imagenServicio.findMany({
+            where: { servicioId },
+            select: { id: true },
+            orderBy: ORDEN,
+          });
+          const fotos = await renumerar(
             tx,
             servicioId,
             restantes.map((foto) => foto.id),
-          ),
-        };
-      }),
+          );
+          await alBorrar?.(borrada);
+          return { ok: true, borrada, fotos };
+        },
+        { timeout: TIEMPO_MAXIMO_BORRADO_MS },
+      ),
   };
 }

@@ -8,6 +8,7 @@ newman/
 !.env.test.example
 generated/
 uploads/
+privados/
 *.log
 .agents/
 .claude/

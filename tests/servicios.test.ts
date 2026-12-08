@@ -55,6 +55,7 @@ import {
 } from '../src/modules/servicios/servicios.service.js';
 import {
   detectarTipoImagen,
+  ErrorAlmacenamientoExterno,
   esClaveValida,
   generarClave,
   TAMANO_MAXIMO_FOTO,
@@ -720,9 +721,12 @@ describe('reglas de las fotos (repositorio y almacenamiento falsos)', () => {
       contar: vi.fn(() => Promise.resolve(0)),
       agregar: vi.fn(() => Promise.resolve({ ok: true as const, foto: foto(ID, 0) })),
       ordenar: vi.fn(() => Promise.resolve({ ok: true as const, fotos: [foto(ID, 0)] })),
-      eliminar: vi.fn(() =>
-        Promise.resolve({ ok: true as const, borrada: foto(ID, 0), fotos: [foto(ID2, 0)] }),
-      ),
+      // Como el real: ejecuta `alBorrar` antes de «confirmar»; si lanza, no hay borrado.
+      eliminar: vi.fn<FotosRepository['eliminar']>(async (_servicioId, _fotoId, alBorrar) => {
+        const borrada = foto(ID, 0);
+        await alBorrar?.(borrada);
+        return { ok: true as const, borrada, fotos: [foto(ID2, 0)] };
+      }),
       ...cambios,
     };
     const avisar = vi.fn();
@@ -878,6 +882,37 @@ describe('reglas de las fotos (repositorio y almacenamiento falsos)', () => {
     expect(almacenamiento.archivos.size).toBe(0);
   });
 
+  it('subir: si el almacenamiento externo falla → 502 y no se toca la BD', async () => {
+    const { servicio, repositorio, almacenamiento } = preparar();
+    vi.spyOn(almacenamiento, 'guardar').mockRejectedValue(
+      new ErrorAlmacenamientoExterno('No se pudo guardar la foto en Cloudinary.'),
+    );
+    const error = await errorDe(servicio.subir(ID, { contenido: BYTES.jpg }));
+    expect([error.estado, error.codigo]).toEqual([502, 'ALMACENAMIENTO_NO_DISPONIBLE']);
+    expect(repositorio.agregar).not.toHaveBeenCalled();
+  });
+
+  it('subir: si el almacenamiento no devuelve URL pública, no se registra y el archivo se borra', async () => {
+    const { servicio, repositorio, almacenamiento } = preparar();
+    vi.spyOn(almacenamiento, 'guardar').mockResolvedValue({ clave: `${UUID_FIJO}.jpg`, url: null });
+    const eliminar = vi.spyOn(almacenamiento, 'eliminar');
+    await expect(servicio.subir(ID, { contenido: BYTES.jpg })).rejects.toThrow(
+      'El almacenamiento no devolvió la URL pública de la foto.',
+    );
+    expect(repositorio.agregar).not.toHaveBeenCalled();
+    expect(eliminar).toHaveBeenCalledWith(`${UUID_FIJO}.jpg`);
+  });
+
+  it('eliminar: si el almacenamiento externo falla → 502 y el error llega a la transacción (se revierte)', async () => {
+    const { servicio, repositorio, almacenamiento, avisar } = preparar();
+    const fallo = new ErrorAlmacenamientoExterno('No se pudo borrar la foto en Cloudinary.');
+    vi.spyOn(almacenamiento, 'eliminar').mockRejectedValue(fallo);
+    await expect(servicio.eliminar(ID, ID)).rejects.toBe(fallo);
+    // El repositorio real revierte la transacción si `alBorrar` lanza (ver la integración).
+    await expect(vi.mocked(repositorio.eliminar).mock.results[0]?.value).rejects.toBe(fallo);
+    expect(avisar).not.toHaveBeenCalled();
+  });
+
   it('si el archivo no se puede borrar, avisa pero la petición termina bien', async () => {
     const { servicio, almacenamiento, avisar } = preparar();
     vi.spyOn(almacenamiento, 'eliminar').mockRejectedValue(new Error('EPERM'));
@@ -896,12 +931,11 @@ describe('reglas de las fotos (repositorio y almacenamiento falsos)', () => {
         contar: () => Promise.resolve(0),
         agregar: () => Promise.resolve({ ok: false, motivo: 'limite' }),
         ordenar: () => Promise.resolve({ ok: false, motivo: 'no-existe' }),
-        eliminar: () =>
-          Promise.resolve({
-            ok: true,
-            borrada: { id: ID, clave: null, url: 'https://x.test/a.png', orden: 0 },
-            fotos: [],
-          }),
+        eliminar: async (_servicioId, _fotoId, alBorrar) => {
+          const borrada = { id: ID, clave: null, url: 'https://x.test/a.png', orden: 0 };
+          await alBorrar?.(borrada);
+          return { ok: true, borrada, fotos: [] };
+        },
       },
       almacenamiento,
       uuid: () => UUID_FIJO,

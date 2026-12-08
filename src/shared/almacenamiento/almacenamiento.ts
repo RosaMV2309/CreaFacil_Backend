@@ -1,5 +1,7 @@
 import type { RequestHandler } from 'express';
 
+import { AppError } from '../errors/app-error.js';
+
 /**
  * Almacenamiento de archivos de la API (fotos del catálogo, RF-04) detrás de una INTERFAZ
  * INTERCAMBIABLE (decisión de la Fase 2).
@@ -8,15 +10,19 @@ import type { RequestHandler } from 'express';
  * URL pública. La implementación por defecto es el disco local ({@link crearAlmacenamientoDisco});
  * se inyecta en `crearApp` (`DependenciasApp.almacenamiento`).
  *
- * CÓMO AÑADIR OTRA IMPLEMENTACIÓN (Cloudinary, Firebase Storage, S3…):
- * 1. Crea `src/shared/almacenamiento/<proveedor>.ts` con una función que devuelva un
- *    `AlmacenamientoArchivos`:
- *    - `guardar`: sube los bytes con el nombre `clave` que recibe (ya es aleatorio y seguro).
- *    - `eliminar`: borra por clave; si no existe, NO falla (idempotente).
- *    - `urlPublica`: devuelve la URL ABSOLUTA del proveedor (p. ej. la del CDN).
- *    - `manejadorPublico`: no lo definas (el proveedor sirve los archivos, no la API).
- * 2. Elige la implementación en `src/server.ts` (p. ej. según una variable `ALMACENAMIENTO=cloudinary`)
- *    y pásala a `crearApp(env, { prisma, almacenamiento })`.
+ * IMPLEMENTACIONES (2.9):
+ * - `disco.ts`: disco del servidor (UPLOADS_DIR), servido en /uploads. Claves `<uuid>.<ext>`.
+ * - `cloudinary.ts`: Cloudinary. Claves con prefijo `cloudinary:` (ver `cloudinary.ts`).
+ * - `seleccion.ts`: la que usa la API. Guarda las fotos NUEVAS en el proveedor elegido con
+ *   ALMACENAMIENTO_FOTOS y resuelve la URL y el borrado de cada foto según el prefijo de su clave,
+ *   así las fotos antiguas en disco siguen funcionando aunque se active Cloudinary (sin migración).
+ *
+ * Contrato de una implementación:
+ * - `guardar`: sube los bytes con el nombre `clave` que recibe (ya es aleatorio y seguro) y
+ *   devuelve la referencia que se guarda en la BD y la URL pública (o `null` si es privado).
+ * - `eliminar`: borra por referencia; si no existe, NO falla (idempotente).
+ * - `urlPublica`: URL ABSOLUTA del archivo (la del CDN en un proveedor externo).
+ * - `manejadorPublico`: solo si la propia API sirve los archivos (disco).
  * Las apps no cambian: la API siempre devuelve `url` absoluta en cada foto.
  */
 
@@ -29,25 +35,72 @@ export interface ImagenDetectada {
   readonly extension: 'jpg' | 'png' | 'webp';
 }
 
+/**
+ * Visibilidad de un archivo (2.9):
+ * - `publica`: fotos del catálogo, con URL pública permanente.
+ * - `privada`: archivos que solo deben ver su dueño y la ADMIN (p. ej. comprobantes de la Fase 4).
+ *   NUNCA tienen URL pública: en disco se guardan fuera de la carpeta servida en /uploads y en
+ *   Cloudinary con `type: 'authenticated'`; se accede a ellos con `accesoPrivado`.
+ */
+export type Visibilidad = 'publica' | 'privada';
+
 export interface ArchivoAGuardar {
   /** Nombre interno aleatorio y validado (ver {@link generarClave}). */
   readonly clave: string;
   readonly contenido: Buffer;
   readonly tipoMime: TipoImagen;
+  /** Por defecto `publica`. */
+  readonly visibilidad?: Visibilidad;
 }
 
+/** Resultado de guardar un archivo. */
+export interface ArchivoGuardado {
+  /**
+   * Referencia que se guarda en la BD (columna `clave`) y con la que después se pide la URL o se
+   * borra. En disco es la clave tal cual (`<uuid>.jpg`, como las fotos antiguas); en Cloudinary
+   * lleva el prefijo `cloudinary:`. Así los proveedores conviven sin cambiar la base de datos.
+   */
+  readonly clave: string;
+  /** URL pública absoluta, o `null` si el archivo es privado. */
+  readonly url: string | null;
+}
+
+/** Acceso temporal a un archivo privado (la API lo usará solo tras comprobar los permisos). */
+export type AccesoPrivado =
+  /** URL firmada que caduca (Cloudinary). */
+  | { readonly tipo: 'url'; readonly url: string; readonly caducaEn: Date }
+  /** Contenido leído del disco, para enviarlo en la respuesta (almacenamiento local). */
+  | { readonly tipo: 'contenido'; readonly contenido: Buffer };
+
 export interface AlmacenamientoArchivos {
-  /** Guarda el archivo con esa clave. */
-  guardar(archivo: ArchivoAGuardar): Promise<void>;
+  /** Guarda el archivo y devuelve la referencia que hay que guardar en la BD. */
+  guardar(archivo: ArchivoAGuardar): Promise<ArchivoGuardado>;
   /** Borra el archivo. Idempotente: si no existe, no falla. */
   eliminar(clave: string): Promise<void>;
-  /** URL pública y ABSOLUTA del archivo (la que reciben las apps). */
-  urlPublica(clave: string): string;
+  /**
+   * URL pública y ABSOLUTA del archivo (la que reciben las apps). `null` si el archivo es privado o
+   * si su proveedor no está configurado (entonces se usa la URL guardada en la BD).
+   */
+  urlPublica(clave: string): string | null;
+  /** Acceso temporal a un archivo PRIVADO. Falla si la referencia no es de un archivo privado. */
+  accesoPrivado?(clave: string): Promise<AccesoPrivado>;
   /**
    * Solo para los almacenamientos que sirven los archivos desde la propia API (disco local):
    * manejador que `crearApp` monta, SIN autenticación, en {@link RUTA_PUBLICA_ARCHIVOS}.
    */
   readonly manejadorPublico?: RequestHandler;
+}
+
+/**
+ * Fallo de un proveedor EXTERNO de almacenamiento (Cloudinary): caído, credenciales rechazadas o
+ * sin configurar. Llega a las apps como 502/503 con un mensaje en español y SIN detalles internos
+ * (el mensaje nunca contiene credenciales).
+ */
+export class ErrorAlmacenamientoExterno extends AppError {
+  constructor(mensaje: string, estado: 502 | 503 = 502) {
+    super({ estado, codigo: 'ALMACENAMIENTO_NO_DISPONIBLE', mensaje });
+    this.name = 'ErrorAlmacenamientoExterno';
+  }
 }
 
 /** Ruta pública (fuera de /api/v1) desde la que la API sirve los archivos guardados en disco. */

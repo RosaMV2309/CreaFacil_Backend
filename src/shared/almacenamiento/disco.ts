@@ -1,9 +1,10 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 
 import express, { type RequestHandler, Router } from 'express';
 
 import {
+  type AccesoPrivado,
   type AlmacenamientoArchivos,
   esClaveValida,
   RUTA_PUBLICA_ARCHIVOS,
@@ -18,54 +19,107 @@ import {
  */
 
 export interface OpcionesAlmacenamientoDisco {
-  /** Carpeta (relativa a la de arranque o absoluta). */
+  /** Carpeta PÚBLICA (servida en /uploads), relativa a la de arranque o absoluta. */
   readonly carpeta: string;
   /** Origen público de la API, sin barra final: `http://localhost:3000`. */
   readonly urlBase: string;
+  /**
+   * Carpeta de los archivos PRIVADOS (PRIVADOS_DIR, 2.9). NUNCA se sirve: debe estar fuera de la
+   * carpeta pública. Sin ella, guardar un archivo privado falla.
+   */
+  readonly carpetaPrivada?: string;
 }
 
 export interface AlmacenamientoDisco extends AlmacenamientoArchivos {
-  /** Ruta absoluta de la carpeta. */
+  /** Ruta absoluta de la carpeta pública. */
   readonly carpeta: string;
   readonly manejadorPublico: RequestHandler;
+  accesoPrivado(clave: string): Promise<AccesoPrivado>;
 }
 
 /** Caché de las fotos: sus nombres son aleatorios y su contenido nunca cambia (1 día). */
 export const CACHE_FOTOS_MS = 86_400_000;
 
+/** Prefijo de las referencias de los archivos privados en disco: `privado:<uuid>.<ext>`. */
+export const PREFIJO_PRIVADO_DISCO = 'privado:';
+
+/** ¿`interior` es `exterior` o está dentro de ella? */
+function estaDentro(interior: string, exterior: string): boolean {
+  return interior === exterior || interior.startsWith(exterior + sep);
+}
+
 export function crearAlmacenamientoDisco({
   carpeta,
   urlBase,
+  carpetaPrivada,
 }: OpcionesAlmacenamientoDisco): AlmacenamientoDisco {
   const raiz = resolve(carpeta);
+  const raizPrivada = carpetaPrivada === undefined ? undefined : resolve(carpetaPrivada);
+  if (raizPrivada && (estaDentro(raizPrivada, raiz) || estaDentro(raiz, raizPrivada))) {
+    throw new Error(
+      'La carpeta de archivos privados no puede ser la carpeta pública de subidas ni estar dentro de ella.',
+    );
+  }
 
-  function rutaSegura(clave: string): string {
+  function rutaEn(base: string, clave: string): string {
     if (!esClaveValida(clave)) {
       throw new Error('Clave de archivo no válida.');
     }
-    const ruta = resolve(raiz, clave);
+    const ruta = resolve(base, clave);
     // Defensa en profundidad: la clave ya no admite «/», «\» ni «..».
-    if (!ruta.startsWith(raiz + sep)) {
+    if (!ruta.startsWith(base + sep)) {
       throw new Error('Clave de archivo fuera de la carpeta de subidas.');
     }
     return ruta;
   }
 
+  function carpetaDePrivados(): string {
+    if (raizPrivada === undefined) {
+      throw new Error('No hay carpeta de archivos privados configurada (PRIVADOS_DIR).');
+    }
+    return raizPrivada;
+  }
+
+  /** Carpeta y ruta de una referencia (`<clave>` pública o `privado:<clave>`). */
+  function ubicar(referencia: string): { base: string; ruta: string } {
+    if (referencia.startsWith(PREFIJO_PRIVADO_DISCO)) {
+      const base = carpetaDePrivados();
+      return { base, ruta: rutaEn(base, referencia.slice(PREFIJO_PRIVADO_DISCO.length)) };
+    }
+    return { base: raiz, ruta: rutaEn(raiz, referencia) };
+  }
+
   return {
     carpeta: raiz,
 
-    guardar: async ({ clave, contenido }) => {
-      const ruta = rutaSegura(clave);
-      await mkdir(raiz, { recursive: true });
+    guardar: async ({ clave, contenido, visibilidad = 'publica' }) => {
+      const privada = visibilidad === 'privada';
+      const referencia = privada ? `${PREFIJO_PRIVADO_DISCO}${clave}` : clave;
+      const { base, ruta } = ubicar(referencia);
+      await mkdir(base, { recursive: true });
       // 'wx': falla si ya existe (nunca sobrescribe otra foto).
       await writeFile(ruta, contenido, { flag: 'wx' });
+      return {
+        clave: referencia,
+        url: privada ? null : `${urlBase}${RUTA_PUBLICA_ARCHIVOS}/${encodeURIComponent(clave)}`,
+      };
     },
 
-    eliminar: async (clave) => {
-      await rm(rutaSegura(clave), { force: true });
+    eliminar: async (referencia) => {
+      await rm(ubicar(referencia).ruta, { force: true });
     },
 
-    urlPublica: (clave) => `${urlBase}${RUTA_PUBLICA_ARCHIVOS}/${encodeURIComponent(clave)}`,
+    urlPublica: (referencia) =>
+      referencia.startsWith(PREFIJO_PRIVADO_DISCO)
+        ? null
+        : `${urlBase}${RUTA_PUBLICA_ARCHIVOS}/${encodeURIComponent(referencia)}`,
+
+    accesoPrivado: async (referencia) => {
+      if (!referencia.startsWith(PREFIJO_PRIVADO_DISCO)) {
+        throw new Error('El archivo no es privado.');
+      }
+      return { tipo: 'contenido', contenido: await readFile(ubicar(referencia).ruta) };
+    },
 
     manejadorPublico: crearManejadorPublico(raiz),
   };

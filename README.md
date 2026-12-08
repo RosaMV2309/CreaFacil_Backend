@@ -126,22 +126,27 @@ Decisiones clave:
 
 ## Variables de entorno
 
-| Variable                | Obligatoria | Descripción                                                                                |
-| ----------------------- | ----------- | ------------------------------------------------------------------------------------------ |
-| `NODE_ENV`              | No          | `development`, `test` o `production` (por defecto `development`)                           |
-| `PORT`                  | No          | Puerto HTTP (por defecto `3000`)                                                           |
-| `DATABASE_URL`          | Sí          | Cadena de conexión de PostgreSQL                                                           |
-| `JWT_SECRET`            | Sí          | Secreto para firmar los tokens (32 caracteres o más)                                       |
-| `JWT_EXPIRES_IN`        | No          | Duración del token: número + `s`/`m`/`h`/`d` (por defecto `8h`)                            |
-| `CORS_ORIGIN`           | No          | Orígenes permitidos, separados por comas                                                   |
-| `LOGIN_MAX_INTENTOS`    | No          | Intentos fallidos de inicio de sesión por IP (por defecto `5`; `1000` con `NODE_ENV=test`) |
-| `LOGIN_VENTANA_MINUTOS` | No          | Ventana del límite de intentos en minutos, de 1 a 1440 (por defecto `15`)                  |
-| `UPLOADS_DIR`           | No          | Carpeta de las fotos del catálogo (por defecto `uploads`, ignorada por Git)                |
-| `PUBLIC_BASE_URL`       | No          | Origen público de la API para las URL de las fotos (por defecto `http://localhost:<PORT>`) |
-| `FOTO_MAX_MB`           | No          | Tamaño máximo de una foto subida en MB, entero de 1 a 50 (por defecto `10`); más → 413     |
-| `ADMIN_EMAIL`           | Seed        | Correo de la administradora inicial                                                        |
-| `ADMIN_PASSWORD`        | Seed        | Contraseña inicial (8 a 72 caracteres; se guarda como hash)                                |
-| `ADMIN_NOMBRE`          | No          | Nombre de la administradora (por defecto `Administradora`)                                 |
+| Variable                          | Obligatoria      | Descripción                                                                                  |
+| --------------------------------- | ---------------- | -------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                        | No               | `development`, `test` o `production` (por defecto `development`)                             |
+| `PORT`                            | No               | Puerto HTTP (por defecto `3000`)                                                             |
+| `DATABASE_URL`                    | Sí               | Cadena de conexión de PostgreSQL                                                             |
+| `JWT_SECRET`                      | Sí               | Secreto para firmar los tokens (32 caracteres o más)                                         |
+| `JWT_EXPIRES_IN`                  | No               | Duración del token: número + `s`/`m`/`h`/`d` (por defecto `8h`)                              |
+| `CORS_ORIGIN`                     | No               | Orígenes permitidos, separados por comas                                                     |
+| `LOGIN_MAX_INTENTOS`              | No               | Intentos fallidos de inicio de sesión por IP (por defecto `5`; `1000` con `NODE_ENV=test`)   |
+| `LOGIN_VENTANA_MINUTOS`           | No               | Ventana del límite de intentos en minutos, de 1 a 1440 (por defecto `15`)                    |
+| `UPLOADS_DIR`                     | No               | Carpeta de las fotos del catálogo (por defecto `uploads`, ignorada por Git)                  |
+| `PUBLIC_BASE_URL`                 | No               | Origen público de la API para las URL de las fotos (por defecto `http://localhost:<PORT>`)   |
+| `FOTO_MAX_MB`                     | No               | Tamaño máximo de una foto subida en MB, entero de 1 a 50 (por defecto `10`); más → 413       |
+| `ALMACENAMIENTO_FOTOS`            | No               | Dónde se guardan las fotos NUEVAS: `local` (por defecto) o `cloudinary`                      |
+| `CLOUDINARY_URL`                  | Con `cloudinary` | Credenciales de Cloudinary (**secreto**, solo en el `.env`)                                  |
+| `CLOUDINARY_CARPETA`              | No               | Carpeta de Cloudinary (por defecto `creafacil/servicios`)                                    |
+| `CLOUDINARY_URL_FIRMADA_SEGUNDOS` | No               | Caducidad de las URL firmadas de archivos privados, 30 a 3600 (por defecto `300`)            |
+| `PRIVADOS_DIR`                    | No               | Carpeta local de archivos privados, nunca servida (por defecto `privados`, ignorada por Git) |
+| `ADMIN_EMAIL`                     | Seed             | Correo de la administradora inicial                                                          |
+| `ADMIN_PASSWORD`                  | Seed             | Contraseña inicial (8 a 72 caracteres; se guarda como hash)                                  |
+| `ADMIN_NOMBRE`                    | No               | Nombre de la administradora (por defecto `Administradora`)                                   |
 
 Si falta una variable obligatoria o tiene un formato incorrecto, el servidor no arranca y muestra qué corregir.
 Las variables `ADMIN_*` solo las exige el seed (`cargarEnvSeed`): el servidor no necesita la contraseña inicial.
@@ -714,12 +719,11 @@ completa.
 ### Fotos: cómo se guardan
 
 - **Interfaz intercambiable** `AlmacenamientoArchivos` (`src/shared/almacenamiento/almacenamiento.ts`):
-  `guardar({ clave, contenido, tipoMime })`, `eliminar(clave)` (idempotente), `urlPublica(clave)` y,
-  opcional, `manejadorPublico` (solo si la propia API sirve los archivos). Se inyecta en
-  `crearApp(env, { prisma, almacenamiento })`; por defecto, **disco local** (`disco.ts`) en `UPLOADS_DIR`.
-- **Para pasar a Cloudinary o Firebase Storage**: crea `src/shared/almacenamiento/<proveedor>.ts` que
-  implemente la interfaz (sube con el nombre `clave` recibido, borra por clave y devuelve la URL absoluta del
-  proveedor; sin `manejadorPublico`) y pásala a `crearApp` en `src/server.ts`. Las apps no cambian.
+  `guardar({ clave, contenido, tipoMime, visibilidad? })` → `{ clave, url }` (la `clave` devuelta es la que se
+  guarda en la BD), `eliminar(clave)` (idempotente), `urlPublica(clave)` (`null` si es privado),
+  `accesoPrivado(clave)` y, opcional, `manejadorPublico` (solo si la propia API sirve los archivos). Se inyecta
+  en `crearApp(env, { prisma, almacenamiento })`; por defecto se elige con `ALMACENAMIENTO_FOTOS` (ver
+  «Almacenamiento de fotos (local o Cloudinary)»).
 - **URL absolutas**: cada foto se devuelve como `url` ABSOLUTA, `${PUBLIC_BASE_URL}/uploads/<archivo>`, que
   las apps usan tal cual en `Image.network`. Se calcula al responder a partir de la clave guardada (columna
   `clave`), así que cambiar `PUBLIC_BASE_URL` o de proveedor no deja URL antiguas. En el emulador de Android,
@@ -747,8 +751,10 @@ completa.
   `Cache-Control: public, max-age=86400` y `Cross-Origin-Resource-Policy: cross-origin` **solo** en esta
   ruta (helmet pone `same-origin` en toda la API, lo que impediría a las apps Flutter web en
   `localhost:5000/5001` mostrar las fotos). CORS ya lo da el middleware `cors` con `CORS_ORIGIN`.
-- Al borrar una foto se borra el registro y después el archivo, y las demás se renumeran 0..n-1 (la 0 es la
-  portada). Si se borra un registro pero el archivo falla, se registra un aviso y la petición termina bien.
+- Al borrar una foto, dentro de **una transacción** se borra el registro, se renumeran las demás 0..n-1 (la 0 es
+  la portada) y, **antes de confirmar**, se borra el archivo. Si Cloudinary falla → **502**
+  `ALMACENAMIENTO_NO_DISPONIBLE`, la transacción se revierte y la foto queda intacta (se puede reintentar). Si
+  falla el borrado de un archivo del disco, se registra un aviso y la petición termina bien.
 - `uploads/` está en `.gitignore`: ningún archivo subido entra en Git.
 
 ### Procesamiento de fotos (Fase 2 · 2.8b; RF-04, RNF-02)
@@ -779,6 +785,56 @@ cambia: recibe el resultado ya procesado).
 - Compatibilidad: sharp 0.35 trae binarios precompilados (`@img/sharp-win32-x64`, `@img/sharp-linux-x64`…), sin
   `postinstall`: npm 11 no pide aprobar scripts y la CI (ubuntu, `npm ci`) los instala desde `package-lock.json`.
 - Para las apps: «Hasta 10 MB; la foto se ajustará automáticamente».
+
+### Almacenamiento de fotos (local o Cloudinary) (Fase 2 · 2.9; RNF-02, RNF-04, RF-04)
+
+Las fotos **nuevas** se guardan donde diga `ALMACENAMIENTO_FOTOS`:
+
+| Valor             | Dónde                                    | URL que reciben las apps                             |
+| ----------------- | ---------------------------------------- | ---------------------------------------------------- |
+| `local` (defecto) | Disco del servidor (`UPLOADS_DIR`)       | `${PUBLIC_BASE_URL}/uploads/<uuid>.jpg`              |
+| `cloudinary`      | Cloudinary, carpeta `CLOUDINARY_CARPETA` | `https://res.cloudinary.com/<cuenta>/image/upload/…` |
+
+Variables (en `.env`; los **nombres** están en `.env.example`, nunca los valores reales):
+
+```dotenv
+ALMACENAMIENTO_FOTOS=cloudinary
+CLOUDINARY_URL=            # cloudinary://<api_key>:<api_secret>@<cloud_name>  (SECRETO)
+CLOUDINARY_CARPETA=creafacil/servicios
+CLOUDINARY_URL_FIRMADA_SEGUNDOS=300
+PRIVADOS_DIR=privados
+```
+
+**Cómo obtener `CLOUDINARY_URL`:** crea una cuenta gratuita en <https://cloudinary.com/>, entra al panel
+(**Dashboard** o **Settings → API Keys**) y copia el valor **API environment variable**, que empieza por
+`cloudinary://`. Pégalo en tu `.env` como `CLOUDINARY_URL=cloudinary://…`. El `.env` **nunca** se sube
+(está en `.gitignore`); no pegues la clave en issues, PR ni capturas.
+
+- Con `ALMACENAMIENTO_FOTOS=cloudinary` y sin `CLOUDINARY_URL`, el servidor **no arranca** y explica qué falta
+  (los mensajes nunca muestran el valor de la clave). Si el formato no es `cloudinary://…@…`, tampoco.
+- A Cloudinary se sube la foto **ya procesada** (≤ 1280 px, ~500 KB, sin EXIF/GPS), con `public_id`
+  `<CLOUDINARY_CARPETA>/<uuid>`, `type: 'upload'` y **sin transformaciones** (no se reintroducen metadatos).
+- **Convivencia sin migración de la base de datos:** la columna `clave` de las fotos de Cloudinary lleva el
+  prefijo `cloudinary:` (`cloudinary:creafacil/servicios/<uuid>.jpg`); las fotos locales conservan su clave
+  (`<uuid>.jpg`). La URL y el borrado de cada foto se resuelven según su prefijo, así que **las fotos antiguas
+  siguen en `uploads/` y se siguen viendo** aunque se active Cloudinary, y `/uploads` se sigue sirviendo.
+  Si se vuelve a `local` con `CLOUDINARY_URL` en el `.env`, las fotos de Cloudinary siguen funcionando; sin
+  ella se muestran con la URL guardada al subirlas, pero no se pueden borrar (503).
+- **Errores:** si Cloudinary falla al subir → **502** `ALMACENAMIENTO_NO_DISPONIBLE` «No se pudo guardar la foto
+  en Cloudinary…» y no se crea ningún registro. Al borrar, ver «Límites y seguridad de las fotos» (502 y la
+  foto queda intacta). Los avisos del servidor tachan la clave secreta y la de API.
+- **Migración de las fotos antiguas:** NO se hace en esta subfase. Será un paso aparte (2.9b), con un script que
+  primero se ejecutará con `--simular`, después de probar Cloudinary con fotos nuevas.
+- **Archivos privados** (preparación para los comprobantes de la Fase 4; aún sin endpoints):
+  `guardar({ …, visibilidad: 'privada' })`. En Cloudinary se suben con `type: 'authenticated'` (sin URL pública)
+  y `accesoPrivado(clave)` devuelve una **URL firmada que caduca** a los `CLOUDINARY_URL_FIRMADA_SEGUNDOS`
+  (5 minutos por defecto; la URL incluye la `api_key`, que es un identificador, nunca el `api_secret`). En local
+  se guardan en `PRIVADOS_DIR` (fuera de `UPLOADS_DIR`, nunca servida por `/uploads`) con la clave
+  `privado:<uuid>.<ext>`, y `accesoPrivado` devuelve el contenido para que el futuro endpoint lo envíe tras
+  comprobar los permisos (RN-05).
+- La limpieza de newman (`npm run db:limpiar-pruebas`) borra las fotos de prueba del proveedor que corresponda.
+- Las pruebas y la CI **nunca** llaman a Cloudinary: el SDK está simulado y no hacen falta credenciales.
+- SDK oficial `cloudinary` 2.11.0 (fijado; sin `postinstall`, funciona en Windows y en la CI).
 
 ## Catálogo público (RF-03, RF-04, RF-05, RN-01)
 
