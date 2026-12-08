@@ -940,9 +940,19 @@ y copian sus valores, así que un cambio nunca las altera (RN-02). No hay `PATCH
 { "costoManoObraHora": "6.50", "factores": { "BAJA": "1.00", "MEDIA": "1.30", "ALTA": "1.60" } }
 ```
 
-→ **201** con la misma forma que el GET (la nueva vigente y el historial). En **una transacción** cierra la
-vigente (`vigenteHasta = ahora`) y crea la nueva (`vigenteDesde = ahora`, `creadaPorId` = la administradora del
-**token**, nunca del cuerpo).
+→ **201** con la misma forma que el GET más `"creada": true` (la nueva vigente y el historial). En **una
+transacción** cierra la vigente (`vigenteHasta = ahora`) y crea la nueva (`vigenteDesde = ahora`, `creadaPorId` =
+la administradora del **token**, nunca del cuerpo).
+
+**Idempotente (RF-08).** Si la tarifa y los tres factores son **iguales** a los de la vigente (comparación decimal
+exacta: `5` = `5.0` = `5.00`), **no se crea ninguna versión**: responde **200** con `"creada": false` y la
+configuración tal como estaba (misma vigente, mismo historial). La comparación se hace dentro de la misma
+transacción y con el mismo bloqueo, así que varios envíos iguales a la vez tampoco crean versiones.
+
+| Respuesta | Cuándo                            | Cuerpo                                  |
+| --------- | --------------------------------- | --------------------------------------- |
+| 201       | algún valor cambia                | `{ creada: true, vigente, historial }`  |
+| 200       | los valores son los de la vigente | `{ creada: false, vigente, historial }` |
 
 | Campo               | Validación (en el servidor, como TEXTO, sin float)                             |
 | ------------------- | ------------------------------------------------------------------------------ |
@@ -964,8 +974,8 @@ versión cerrada termina exactamente cuando empieza la siguiente. No hizo falta 
 
 ### Depurar versiones duplicadas (`npm run db:depurar-versiones-precios`)
 
-Cada «volver atrás» (y cada ejecución de newman) deja versiones cerradas con los mismos valores que la
-siguiente. El script (opción A) ordena las versiones por `vigenteDesde` y **borra** una versión solo si:
+Antes de que el POST fuera idempotente, las ejecuciones de newman dejaban versiones cerradas con los mismos
+valores que la siguiente (y un «volver atrás» aún puede dejar valores repetidos no consecutivos). El script (opción A) ordena las versiones por `vigenteDesde` y **borra** una versión solo si:
 está **cerrada** (la vigente nunca se borra), su tarifa y sus tres factores son **idénticos a los de la
 siguiente** y **no tiene cotizaciones** (las versiones con cotizaciones nunca se tocan, RN-02).
 
