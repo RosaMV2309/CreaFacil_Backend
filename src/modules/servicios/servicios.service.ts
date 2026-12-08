@@ -2,6 +2,7 @@ import type { AlmacenamientoArchivos } from '../../shared/almacenamiento/almacen
 import type { ResultadoEscritura } from '../../shared/database/errores-prisma.js';
 import { AppError } from '../../shared/errors/index.js';
 import { calcularPaginacion, type Paginado } from '../../shared/utils/consultas.js';
+import { esCotizable } from './receta.js';
 import type {
   FotoGuardada,
   ServicioGuardado,
@@ -28,6 +29,9 @@ import type {
  *   desactivado no se usa en trabajos nuevos); los que el servicio YA tenía se pueden conservar
  *   aunque se hayan desactivado después, para no obligar a quitarlos al editar otra cosa.
  * - La URL de cada foto la da el almacenamiento (absoluta), no la que se guardó al subirla.
+ * - Receta (RF-08): `horasManoObraReferencia` y `materiales: [{ materialId, cantidadReferencial }]`.
+ *   `materialIds` (2.2) sigue funcionando y conserva las cantidades; los dos juntos son un 400.
+ *   `cotizable` se calcula con la regla de receta.ts (no se guarda).
  */
 
 export const MENSAJE_NO_EXISTE = 'El servicio no existe.';
@@ -48,6 +52,8 @@ export interface ServicioResumenRespuesta {
   readonly precioBaseReferencial: string | null;
   readonly portadaUrl: string | null;
   readonly numeroFotos: number;
+  /** Regla de «cotizable» (ver receta.ts): horas > 0 y algún material activo con cantidad > 0. */
+  readonly cotizable: boolean;
   readonly creadoEn: string;
   readonly actualizadoEn: string;
 }
@@ -56,11 +62,15 @@ export interface ServicioRespuesta extends ServicioResumenRespuesta {
   readonly descripcion: string | null;
   readonly dimensionesOrientativas: string | null;
   readonly observaciones: string | null;
+  /** Receta (RF-08): texto «4.50» o null. */
+  readonly horasManoObraReferencia: string | null;
   readonly materiales: {
     readonly id: string;
     readonly nombre: string;
     readonly unidad: string;
     readonly activo: boolean;
+    /** Receta (RF-08): texto «2.50» o null. */
+    readonly cantidadReferencial: string | null;
   }[];
   readonly fotos: FotoRespuesta[];
 }
@@ -101,6 +111,7 @@ export function resumenARespuesta(
     precioBaseReferencial: servicio.precioBaseReferencial,
     portadaUrl: servicio.portada ? urlDeFoto(servicio.portada, almacenamiento) : null,
     numeroFotos: servicio.numeroFotos,
+    cotizable: esCotizable(servicio.horasManoObraReferencia, servicio.materialesDeReceta),
     creadoEn: servicio.creadoEn.toISOString(),
     actualizadoEn: servicio.actualizadoEn.toISOString(),
   };
@@ -115,11 +126,13 @@ export function servicioARespuesta(
     descripcion: servicio.descripcion,
     dimensionesOrientativas: servicio.dimensionesOrientativas,
     observaciones: servicio.observaciones,
-    materiales: servicio.materiales.map(({ id, nombre, unidad, activo }) => ({
+    horasManoObraReferencia: servicio.horasManoObraReferencia,
+    materiales: servicio.materiales.map(({ id, nombre, unidad, activo, cantidadReferencial }) => ({
       id,
       nombre,
       unidad,
       activo,
+      cantidadReferencial,
     })),
     fotos: servicio.fotos.map((foto) => fotoARespuesta(foto, almacenamiento)),
   };
@@ -163,23 +176,32 @@ export function crearServiciosService(
     }
   }
 
-  /** Comprueba los materiales: todos deben existir y los NUEVOS deben estar activos. */
+  /**
+   * Comprueba los materiales de `materialIds` o de `materiales` (el error señala el campo que
+   * llegó): todos deben existir y los NUEVOS deben estar activos.
+   */
   async function comprobarMateriales(
-    materialIds: readonly string[],
+    datos: DatosCrearServicio | DatosActualizarServicio,
     yaAsociados: ReadonlySet<string> = new Set(),
   ): Promise<void> {
+    const campo = datos.materiales === undefined ? 'materialIds' : 'materiales';
+    const materialIds =
+      datos.materiales?.map((material) => material.materialId) ?? datos.materialIds;
+    if (materialIds === undefined) {
+      return;
+    }
     const encontrados = await repositorio.buscarMateriales(materialIds);
     const porId = new Map(encontrados.map((material) => [material.id, material]));
     const inexistentes = materialIds.filter((id) => !porId.has(id));
     if (inexistentes.length > 0) {
-      throw errorCampo('materialIds', `No existen estos materiales: ${inexistentes.join(', ')}.`);
+      throw errorCampo(campo, `No existen estos materiales: ${inexistentes.join(', ')}.`);
     }
     const inactivos = encontrados
       .filter((material) => !material.activo && !yaAsociados.has(material.id))
       .map((material) => material.nombre);
     if (inactivos.length > 0) {
       throw errorCampo(
-        'materialIds',
+        campo,
         `Estos materiales están desactivados y no se pueden añadir: ${inactivos.join(', ')}.`,
       );
     }
@@ -204,9 +226,7 @@ export function crearServiciosService(
 
     crear: async (datos) => {
       await exigirCategoria(datos.categoriaId);
-      if (datos.materialIds) {
-        await comprobarMateriales(datos.materialIds);
-      }
+      await comprobarMateriales(datos);
       if (await repositorio.existeNombre(datos.categoriaId, datos.nombre)) {
         throw errorDuplicado();
       }
@@ -218,12 +238,7 @@ export function crearServiciosService(
       if (datos.categoriaId !== undefined) {
         await exigirCategoria(datos.categoriaId);
       }
-      if (datos.materialIds) {
-        await comprobarMateriales(
-          datos.materialIds,
-          new Set(actual.materiales.map((material) => material.id)),
-        );
-      }
+      await comprobarMateriales(datos, new Set(actual.materiales.map((material) => material.id)));
       if (datos.nombre !== undefined || datos.categoriaId !== undefined) {
         const categoriaId = datos.categoriaId ?? actual.categoria.id;
         const nombre = datos.nombre ?? actual.nombre;

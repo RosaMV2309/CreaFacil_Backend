@@ -26,6 +26,7 @@ export default defineConfig({
         'src/server.ts',
         'src/**/*.test.ts',
         'scripts/limpiar-datos-prueba.ts',
+        'scripts/depurar-versiones-precios.ts',
       ],
       reporter: ['text', 'html', 'lcov', 'json-summary'],
       reportsDirectory: 'coverage',

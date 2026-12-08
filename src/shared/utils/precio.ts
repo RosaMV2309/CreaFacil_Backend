@@ -11,19 +11,40 @@ import { z } from 'zod';
 
 export const PRECIO_MAXIMO = '99999.99';
 
-/** Hasta 5 cifras enteras y 2 decimales, con punto: el máximo implícito es 99999.99. */
-const FORMATO_PRECIO = /^\d{1,5}(\.\d{1,2})?$/;
-
 /** Mensajes de un importe; `campo` es el sujeto: «El precio unitario», «El precio base referencial». */
-export function mensajesPrecio(campo: string) {
+export function mensajesPrecio(campo: string, maximo: string = PRECIO_MAXIMO) {
   return {
     formato:
-      `${campo} debe ser un número positivo con hasta 2 decimales y como máximo ${PRECIO_MAXIMO} ` +
+      `${campo} debe ser un número positivo con hasta 2 decimales y como máximo ${maximo} ` +
       '(usa punto decimal, por ejemplo 0.75 o "0.75")',
     cero: `${campo} debe ser mayor que 0`,
     obligatorio: `${campo} es obligatorio`,
     tipo: `${campo} debe ser un número o un texto como "0.75"`,
   };
+}
+
+/** Mensaje de un decimal con mínimo y máximo, p. ej. un factor de complejidad (0.50 a 5.00). */
+export function mensajeRango(campo: string, minimo: string, maximo: string): string {
+  return (
+    `${campo} debe ser un número entre ${minimo} y ${maximo} con hasta 2 decimales ` +
+    '(usa punto decimal, por ejemplo 1.25 o "1.25")'
+  );
+}
+
+/**
+ * Decimal YA normalizado («12.50») → centésimas como entero exacto (`1250n`), sin float.
+ * Sirve para comparar importes y factores. Función pura.
+ */
+export function aCentesimas(texto: string): bigint {
+  const [entera = '0', decimales = ''] = texto.split('.');
+  return BigInt(entera) * 100n + BigInt(decimales.padEnd(2, '0').slice(0, 2));
+}
+
+export interface LimitesDecimal {
+  /** Máximo admitido, con 2 decimales («9999.99»). Fija también las cifras enteras permitidas. */
+  readonly maximo: string;
+  /** Mínimo admitido (incluido). Sin él, el valor solo tiene que ser mayor que 0. */
+  readonly minimo?: string;
 }
 
 /**
@@ -36,9 +57,19 @@ export function normalizarPrecio(texto: string): string {
   return `${sinCeros}.${decimales.padEnd(2, '0')}`;
 }
 
-/** Importe: número o texto → texto normalizado «x.xx». */
-export function crearEsquemaPrecio(campo: string) {
-  const mensajes = mensajesPrecio(campo);
+/**
+ * Decimal positivo con 2 decimales como máximo (número o texto → texto normalizado «x.xx»),
+ * validado SOLO con texto y enteros (sin float) y sin redondear nunca.
+ * - Sin `minimo`: mayor que 0 y hasta `maximo` (mensajes de {@link mensajesPrecio}).
+ * - Con `minimo`: entre `minimo` y `maximo`, ambos incluidos (mensaje de {@link mensajeRango}).
+ */
+export function crearEsquemaDecimal(campo: string, { maximo, minimo }: LimitesDecimal) {
+  const mensajes = mensajesPrecio(campo, maximo);
+  const fueraDeRango =
+    minimo === undefined ? mensajes.formato : mensajeRango(campo, minimo, maximo);
+  const [enteros = ''] = maximo.split('.');
+  const formato = new RegExp(`^\\d{1,${String(enteros.length)}}(\\.\\d{1,2})?$`);
+  const tope = aCentesimas(maximo);
   return z
     .union([z.number(), z.string()], {
       error: (issue) => (issue.input === undefined ? mensajes.obligatorio : mensajes.tipo),
@@ -47,14 +78,25 @@ export function crearEsquemaPrecio(campo: string) {
       // String(número) da la representación más corta que identifica al número en JavaScript:
       // 0.75 → "0.75", pero 0.1 + 0.2 → "0.30000000000000004" y 1e21 → "1e+21" (ambos se rechazan).
       const texto = typeof valor === 'number' ? String(valor) : valor.trim();
-      if (!FORMATO_PRECIO.test(texto)) {
-        ctx.addIssue({ code: 'custom', message: mensajes.formato });
+      if (!formato.test(texto)) {
+        ctx.addIssue({ code: 'custom', message: fueraDeRango });
         return z.NEVER;
       }
-      if (!/[1-9]/.test(texto)) {
+      const normalizado = normalizarPrecio(texto);
+      const centesimas = aCentesimas(normalizado);
+      if (minimo === undefined && centesimas === 0n) {
         ctx.addIssue({ code: 'custom', message: mensajes.cero });
         return z.NEVER;
       }
-      return normalizarPrecio(texto);
+      if (centesimas > tope || (minimo !== undefined && centesimas < aCentesimas(minimo))) {
+        ctx.addIssue({ code: 'custom', message: fueraDeRango });
+        return z.NEVER;
+      }
+      return normalizado;
     });
+}
+
+/** Importe: número o texto → texto normalizado «x.xx» (mayor que 0 y hasta {@link PRECIO_MAXIMO}). */
+export function crearEsquemaPrecio(campo: string) {
+  return crearEsquemaDecimal(campo, { maximo: PRECIO_MAXIMO });
 }

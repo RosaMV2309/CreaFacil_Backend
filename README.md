@@ -151,47 +151,54 @@ Las pruebas de integración leen `DATABASE_URL_TEST` de `.env.test` (ignorado po
 
 ## Comandos
 
-| Comando                      | Qué hace                                               |
-| ---------------------------- | ------------------------------------------------------ |
-| `npm run dev`                | Servidor en modo desarrollo con recarga automática     |
-| `npm run build`              | Compila TypeScript en `dist/`                          |
-| `npm start`                  | Ejecuta la versión compilada                           |
-| `npm run lint`               | Revisa el código con ESLint                            |
-| `npm run format`             | Formatea el código con Prettier                        |
-| `npm run typecheck`          | Comprueba los tipos sin compilar                       |
-| `npm test`                   | Ejecuta todas las pruebas (Vitest + Supertest)         |
-| `npm run test:unit`          | Solo las pruebas unitarias (sin base de datos)         |
-| `npm run test:integracion`   | Solo las de integración (contra `creafacil_test`)      |
-| `npm run test:coverage`      | Todas las pruebas con informe de cobertura             |
-| `npm run test:postman`       | Colección de Postman con newman (servidor en 3000)     |
-| `npm run prisma:generate`    | Genera el cliente de Prisma                            |
-| `npm run db:migrate`         | Crea/aplica migraciones en desarrollo                  |
-| `npm run db:deploy`          | Aplica las migraciones pendientes (CI/producción)      |
-| `npm run db:seed`            | Carga los datos base (idempotente)                     |
-| `npm run db:limpiar-pruebas` | Borra los clientes de prueba de newman (ver «Pruebas») |
-| `npm run db:studio`          | Abre Prisma Studio para ver los datos                  |
+| Comando                                             | Qué hace                                                                                      |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `npm run dev`                                       | Servidor en modo desarrollo con recarga automática                                            |
+| `npm run build`                                     | Compila TypeScript en `dist/`                                                                 |
+| `npm start`                                         | Ejecuta la versión compilada                                                                  |
+| `npm run lint`                                      | Revisa el código con ESLint                                                                   |
+| `npm run format`                                    | Formatea el código con Prettier                                                               |
+| `npm run typecheck`                                 | Comprueba los tipos sin compilar                                                              |
+| `npm test`                                          | Ejecuta todas las pruebas (Vitest + Supertest)                                                |
+| `npm run test:unit`                                 | Solo las pruebas unitarias (sin base de datos)                                                |
+| `npm run test:integracion`                          | Solo las de integración (contra `creafacil_test`)                                             |
+| `npm run test:coverage`                             | Todas las pruebas con informe de cobertura                                                    |
+| `npm run test:postman`                              | Colección de Postman con newman (servidor en 3000)                                            |
+| `npm run prisma:generate`                           | Genera el cliente de Prisma                                                                   |
+| `npm run db:migrate`                                | Crea/aplica migraciones en desarrollo                                                         |
+| `npm run db:deploy`                                 | Aplica las migraciones pendientes (CI/producción)                                             |
+| `npm run db:seed`                                   | Carga los datos base (idempotente)                                                            |
+| `npm run db:limpiar-pruebas`                        | Borra los clientes de prueba de newman (ver «Pruebas»)                                        |
+| `npm run db:studio`                                 | Abre Prisma Studio para ver los datos                                                         |
+| `npm run db:depurar-versiones-precios -- --simular` | Muestra las versiones de precios duplicadas que se borrarían (ver «Configuración de precios») |
 
 ## Endpoints
 
-| Método | Ruta                             | Autenticación  | Descripción                                  |
-| ------ | -------------------------------- | -------------- | -------------------------------------------- |
-| GET    | `/api/v1`                        | No             | Nombre y versión de la API                   |
-| GET    | `/api/v1/health`                 | No             | Estado de la API y de PostgreSQL             |
-| POST   | `/api/v1/auth/registro`          | No             | Registro de clientes (RF-01)                 |
-| POST   | `/api/v1/auth/login`             | No             | Inicio de sesión (clientes y ADMIN)          |
-| GET    | `/api/v1/auth/perfil`            | Bearer         | Datos de la persona autenticada (RF-01)      |
-| PATCH  | `/api/v1/auth/perfil`            | Bearer         | Editar el propio nombre y teléfono (RF-01)   |
-| GET    | `/api/v1/admin/clientes`         | Bearer + ADMIN | Listado paginado de clientes (RF-02)         |
-| GET    | `/api/v1/admin/categorias`       | Bearer + ADMIN | Categorías con recuento de servicios (RF-22) |
-| POST   | `/api/v1/admin/categorias`       | Bearer + ADMIN | Crear una categoría (RF-22)                  |
-| GET    | `/api/v1/admin/categorias/:id`   | Bearer + ADMIN | Una categoría (RF-22)                        |
-| PATCH  | `/api/v1/admin/categorias/:id`   | Bearer + ADMIN | Editar, activar o desactivar (RF-22, RF-05)  |
-| GET    | `/api/v1/admin/materiales`       | Bearer + ADMIN | Materiales paginados (RF-22, RF-08)          |
-| POST   | `/api/v1/admin/materiales`       | Bearer + ADMIN | Crear un material con su precio (RF-08)      |
-| GET    | `/api/v1/admin/materiales/:id`   | Bearer + ADMIN | Un material (RF-22)                          |
-| PATCH  | `/api/v1/admin/materiales/:id`   | Bearer + ADMIN | Editar precio, unidad, activar o desactivar  |
-| GET    | `/api/v1/catalogo`               | No             | Catálogo público por categorías (RF-03)      |
-| GET    | `/api/v1/catalogo/servicios/:id` | No             | Ficha pública de un servicio (RF-04)         |
+| Método | Ruta                                  | Autenticación  | Descripción                                    |
+| ------ | ------------------------------------- | -------------- | ---------------------------------------------- |
+| GET    | `/api/v1`                             | No             | Nombre y versión de la API                     |
+| GET    | `/api/v1/health`                      | No             | Estado de la API y de PostgreSQL               |
+| POST   | `/api/v1/auth/registro`               | No             | Registro de clientes (RF-01)                   |
+| POST   | `/api/v1/auth/login`                  | No             | Inicio de sesión (clientes y ADMIN)            |
+| GET    | `/api/v1/auth/perfil`                 | Bearer         | Datos de la persona autenticada (RF-01)        |
+| PATCH  | `/api/v1/auth/perfil`                 | Bearer         | Editar el propio nombre y teléfono (RF-01)     |
+| GET    | `/api/v1/admin/clientes`              | Bearer + ADMIN | Listado paginado de clientes (RF-02)           |
+| GET    | `/api/v1/admin/categorias`            | Bearer + ADMIN | Categorías con recuento de servicios (RF-22)   |
+| POST   | `/api/v1/admin/categorias`            | Bearer + ADMIN | Crear una categoría (RF-22)                    |
+| GET    | `/api/v1/admin/categorias/:id`        | Bearer + ADMIN | Una categoría (RF-22)                          |
+| PATCH  | `/api/v1/admin/categorias/:id`        | Bearer + ADMIN | Editar, activar o desactivar (RF-22, RF-05)    |
+| GET    | `/api/v1/admin/materiales`            | Bearer + ADMIN | Materiales paginados (RF-22, RF-08)            |
+| POST   | `/api/v1/admin/materiales`            | Bearer + ADMIN | Crear un material con su precio (RF-08)        |
+| GET    | `/api/v1/admin/materiales/:id`        | Bearer + ADMIN | Un material (RF-22)                            |
+| PATCH  | `/api/v1/admin/materiales/:id`        | Bearer + ADMIN | Editar precio, unidad, activar o desactivar    |
+| GET    | `/api/v1/admin/servicios`             | Bearer + ADMIN | Servicios paginados con `cotizable` (RF-22)    |
+| POST   | `/api/v1/admin/servicios`             | Bearer + ADMIN | Crear un servicio con su receta (RF-08)        |
+| GET    | `/api/v1/admin/servicios/:id`         | Bearer + ADMIN | Ficha con horas y cantidades (RF-04, RF-08)    |
+| PATCH  | `/api/v1/admin/servicios/:id`         | Bearer + ADMIN | Editar, receta, activar o desactivar           |
+| GET    | `/api/v1/admin/configuracion-precios` | Bearer + ADMIN | Tarifa y factores vigentes e historial (RF-08) |
+| POST   | `/api/v1/admin/configuracion-precios` | Bearer + ADMIN | Nueva versión de la configuración (RF-08)      |
+| GET    | `/api/v1/catalogo`                    | No             | Catálogo público por categorías (RF-03)        |
+| GET    | `/api/v1/catalogo/servicios/:id`      | No             | Ficha pública de un servicio (RF-04)           |
 
 `GET /api/v1/health` comprueba la base de datos con `SELECT 1` (rutas → controlador → servicio →
 repositorio). Si responde, devuelve **200**:
@@ -629,15 +636,20 @@ Cuerpo de `POST` (los mismos campos, opcionales, en `PATCH`; cuerpos estrictos):
   "dimensionesOrientativas": "≤ 200, opcional",
   "observaciones": "≤ 1000, opcional",
   "precioBaseReferencial": 120.5,
-  "materialIds": ["uuid", "uuid"],
+  "horasManoObraReferencia": 2.5,
+  "materiales": [{ "materialId": "uuid", "cantidadReferencial": 3 }],
   "activo": true
 }
 ```
 
+(`materialIds: ["uuid", …]` sigue funcionando en lugar de `materiales`; ver «Receta del servicio».)
+
 - **Resumen** (listado): `id`, `nombre`, `categoria { id, nombre, activa }`, `activo`,
-  `precioBaseReferencial`, `portadaUrl` (foto con orden 0 o `null`), `numeroFotos`, `creadoEn`, `actualizadoEn`.
+  `precioBaseReferencial`, `portadaUrl` (foto con orden 0 o `null`), `numeroFotos`, **`cotizable`**,
+  `creadoEn`, `actualizadoEn`.
 - **Ficha**: el resumen + `descripcion`, `dimensionesOrientativas`, `observaciones`,
-  `materiales [{ id, nombre, unidad, activo }]` (por nombre) y `fotos [{ id, url, orden }]` (por orden).
+  **`horasManoObraReferencia`**, `materiales [{ id, nombre, unidad, activo, cantidadReferencial }]` (por nombre)
+  y `fotos [{ id, url, orden }]` (por orden).
 - `precioBaseReferencial`: opcional, **mismo formato que `precioUnitario`** (texto con 2 decimales,
   `"120.50"`; `null` lo quita). Es solo orientativo («Desde $X», RN-01).
 - `materialIds` **reemplaza** la lista de materiales habituales (`[]` la vacía). Deben existir (400 en
@@ -647,6 +659,57 @@ Cuerpo de `POST` (los mismos campos, opcionales, en `PATCH`; cuerpos estrictos):
   nombre en esta categoría.». El mismo nombre en otra categoría sí se permite. Categoría inexistente → 400
   en `categoriaId` «La categoría no existe.».
 - Desactivar una **categoría** no desactiva sus servicios: el catálogo público (2.3) los ocultará.
+
+### Receta del servicio (RF-08, base de RF-07)
+
+La receta es lo que la cotización (Fase 3 · 3.2) usará para calcular el valor estimado:
+
+```text
+materiales = Σ (cantidadReferencial × cantidad) × precioUnitario
+manoObra   = horasManoObraReferencia × cantidad × tarifa por hora
+valor      = (materiales + manoObra) × factor de complejidad   (redondeo a 2 decimales)
+```
+
+| Campo (POST y PATCH)                                | Validación                                                                      | `null`             |
+| --------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------ |
+| `horasManoObraReferencia`                           | número o texto, > 0, ≤ **999.99**, 2 decimales como máximo, punto decimal       | borra las horas    |
+| `materiales: [{ materialId, cantidadReferencial }]` | `materialId` UUID sin repetir (≤ 50); cantidad > 0, ≤ **99999.99**, 2 decimales | cantidad sin fijar |
+
+Se validan como **texto**, nunca con float (`0.1 + 0.2` de JavaScript es un 400), y se devuelven como texto con
+2 decimales (`"2.50"`, `"3.00"`). Los errores señalan el campo exacto: `horasManoObraReferencia`,
+`materiales.0.cantidadReferencial`, `materiales.1.materialId`…
+
+**Convivencia de `materialIds` y `materiales`:**
+
+- `materiales` **reemplaza** la lista de materiales **y sus cantidades** (`[]` la vacía).
+- `materialIds` (contrato de la 2.2) sigue funcionando: reemplaza la lista, pero los materiales que siguen
+  **conservan su cantidad** y los nuevos entran sin cantidad. Sirve a quien no conoce la receta.
+- Los dos a la vez → **400 `VALIDACION`** con el detalle en `materiales`.
+- En los dos casos los materiales deben existir y los que se **añaden** deben estar activos (400 en el campo
+  que llegó, `materialIds` o `materiales`).
+
+Ejemplo (`PATCH /api/v1/admin/servicios/:id` para poner la receta a la piñata):
+
+```json
+{
+  "horasManoObraReferencia": "2.5",
+  "materiales": [
+    { "materialId": "uuid-del-fomix", "cantidadReferencial": "3" },
+    { "materialId": "uuid-del-papel-seda", "cantidadReferencial": "10" },
+    { "materialId": "uuid-de-la-silicona", "cantidadReferencial": "0.5" }
+  ]
+}
+```
+
+**Regla de `cotizable`** (campo calculado, no se guarda; `src/modules/servicios/receta.ts`):
+
+> `cotizable = true` si el servicio tiene `horasManoObraReferencia` **> 0** y **al menos un material ACTIVO con
+> `cantidadReferencial` > 0**. Si no, `false`.
+
+Aparece en el resumen y en la ficha de administración, y en el catálogo público (solo el booleano). Todo
+servicio sin receta (sin horas, sin cantidades o con sus materiales desactivados) tiene `cotizable: false` y la
+app muestra **«Se cotiza por WhatsApp»**. No depende de `activo`: un servicio desactivado puede tener la receta
+completa.
 
 ### Fotos: cómo se guardan
 
@@ -750,9 +813,16 @@ bajo `/admin`. Si llega un token, se ignora: la respuesta es la misma para todos
           "id": "43942354-d6d5-4e98-9f19-62a6a38cfa4e",
           "nombre": "Mural infantil",
           "portadaUrl": "http://localhost:3000/uploads/3495016b-064a-423e-b454-5bbfa1f776b5.png",
-          "precioReferencial": { "desde": "120.50", "esReferencial": true }
+          "precioReferencial": { "desde": "120.50", "esReferencial": true },
+          "cotizable": true
         },
-        { "id": "…", "nombre": "Mural abstracto", "portadaUrl": null, "precioReferencial": null }
+        {
+          "id": "…",
+          "nombre": "Mural abstracto",
+          "portadaUrl": null,
+          "precioReferencial": null,
+          "cotizable": false
+        }
       ]
     }
   ]
@@ -772,10 +842,14 @@ bajo `/admin`. Si llega un token, se ignora: la respuesta es la misma para todos
     "observaciones": "Incluye boceto previo",
     "materialesHabituales": ["Pintura acrílica"],
     "fotos": [{ "url": "http://localhost:3000/uploads/3495016b-064a-423e-b454-5bbfa1f776b5.png" }],
-    "precioReferencial": { "desde": "120.50", "esReferencial": true }
+    "precioReferencial": { "desde": "120.50", "esReferencial": true },
+    "cotizable": true
   }
 }
 ```
+
+- **`cotizable`** (Fase 3): `true` → la app ofrece «Pedir cotización»; `false` → la app muestra **«Se cotiza
+  por WhatsApp»**. Regla en «Receta del servicio». Las horas y las cantidades de la receta no se publican.
 
 - 400 `VALIDACION` si el id no es un UUID (detalle `{ campo: "id", ubicacion: "params" }`).
 - 404 `NO_ENCONTRADO` **«El servicio no existe o no está disponible.»** si el servicio no existe, está
@@ -806,6 +880,7 @@ objeto de la base de datos. Solo se exponen estos campos:
 | `portadaUrl` / `fotos[].url`                                        | Mostrar las imágenes (URL absoluta; la portada es la primera foto)              |
 | `materialesHabituales` (solo nombres de materiales **activos**)     | Informar de los materiales (RF-04) sin su configuración de costes               |
 | `precioReferencial { desde, esReferencial }`                        | «Desde $X (referencial)» (RN-01)                                                |
+| `cotizable` (booleano)                                              | «Pedir cotización» o «Se cotiza por WhatsApp» (Fase 3)                          |
 
 **No se exponen nunca:** `activo`/`activa`, `orden`, recuentos de servicios o fotos, fechas, `horasManoObraReferencia`,
 cantidades de referencia, ids, unidades y **precios de los materiales** (son configuración interna de la cotización,
@@ -816,6 +891,103 @@ el JSON entero y fallan si aparece cualquier otra clave.
 
 Las respuestas 200 llevan `Cache-Control: public, max-age=60` (son iguales para todos); los errores no se
 cachean. CORS es el general de la API (`CORS_ORIGIN`), y las fotos se sirven sin token desde `/uploads`.
+
+## Configuración de precios (RF-08)
+
+La administradora configura la **tarifa de mano de obra por hora** y el **factor de complejidad** de cada nivel
+(BAJA, MEDIA y ALTA). Los precios de los materiales se configuran en `/admin/materiales`. Módulo
+`src/modules/configuracion-precios/` (rutas → controlador → servicio → repositorio), dentro de `MODULOS_ADMIN`
+(Bearer de ADMIN; 401 sin token y 403 a un cliente).
+
+**Por versiones.** RF-08 dice «Un cambio en los parámetros se refleja en las cotizaciones nuevas». Por eso
+**ninguna versión se edita ni se borra**: cada cambio crea una versión nueva y cierra la anterior
+(`vigenteHasta`). La vigente es la única con `vigenteHasta = null`. Las cotizaciones guardadas apuntan a su versión
+y copian sus valores, así que un cambio nunca las altera (RN-02). No hay `PATCH`, `PUT` ni `DELETE` (404
+`RUTA_NO_ENCONTRADA`). **Para volver a los valores anteriores**, se crea otra versión con esos valores.
+
+### `GET /api/v1/admin/configuracion-precios`
+
+```json
+{
+  "vigente": {
+    "id": "86f6af1a-6678-4129-827e-6b7b855dab74",
+    "costoManoObraHora": "5.00",
+    "factores": { "BAJA": "1.00", "MEDIA": "1.25", "ALTA": "1.50" },
+    "vigenteDesde": "2026-12-02T02:41:21.836Z",
+    "creadaPor": { "nombre": "Administradora CreaFácil" }
+  },
+  "historial": [
+    {
+      "id": "d7e2994b-395e-46fe-9f19-82e033d1c6af",
+      "costoManoObraHora": "5.00",
+      "factores": { "BAJA": "1.00", "MEDIA": "1.25", "ALTA": "1.50" },
+      "vigenteDesde": "2026-11-11T02:16:17.507Z",
+      "vigenteHasta": "2026-12-02T02:41:21.836Z",
+      "creadaPor": null
+    }
+  ]
+}
+```
+
+- `historial`: todas las versiones anteriores, **de la más reciente a la más antigua**, con `vigenteHasta`.
+- `creadaPor` es `null` en la versión del seed. Solo se expone el nombre de la administradora.
+- Sin ninguna versión vigente → **404 `NO_ENCONTRADO`** «No hay una configuración de precios vigente. Crea una con
+  la tarifa de mano de obra y los factores de complejidad.» (el seed ya crea una).
+
+### `POST /api/v1/admin/configuracion-precios`
+
+```json
+{ "costoManoObraHora": "6.50", "factores": { "BAJA": "1.00", "MEDIA": "1.30", "ALTA": "1.60" } }
+```
+
+→ **201** con la misma forma que el GET más `"creada": true` (la nueva vigente y el historial). En **una
+transacción** cierra la vigente (`vigenteHasta = ahora`) y crea la nueva (`vigenteDesde = ahora`, `creadaPorId` =
+la administradora del **token**, nunca del cuerpo).
+
+**Idempotente (RF-08).** Si la tarifa y los tres factores son **iguales** a los de la vigente (comparación decimal
+exacta: `5` = `5.0` = `5.00`), **no se crea ninguna versión**: responde **200** con `"creada": false` y la
+configuración tal como estaba (misma vigente, mismo historial). La comparación se hace dentro de la misma
+transacción y con el mismo bloqueo, así que varios envíos iguales a la vez tampoco crean versiones.
+
+| Respuesta | Cuándo                            | Cuerpo                                  |
+| --------- | --------------------------------- | --------------------------------------- |
+| 201       | algún valor cambia                | `{ creada: true, vigente, historial }`  |
+| 200       | los valores son los de la vigente | `{ creada: false, vigente, historial }` |
+
+| Campo               | Validación (en el servidor, como TEXTO, sin float)                             |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `costoManoObraHora` | número o texto, **> 0 y ≤ 9999.99**, 2 decimales como máximo, punto decimal    |
+| `factores.BAJA`     | número o texto, **entre 0.50 y 5.00** (incluidos), 2 decimales como máximo     |
+| `factores.MEDIA`    | igual, y **≥ BAJA** («El factor MEDIA no puede ser menor que el factor BAJA»)  |
+| `factores.ALTA`     | igual, y **≥ MEDIA** («El factor ALTA no puede ser menor que el factor MEDIA») |
+
+- Se devuelven como texto con 2 decimales (`7.5` → `"7.50"`); nunca se redondea (`1.255` es un 400).
+- **Orden BAJA ≤ MEDIA ≤ ALTA**: un diseño más complejo nunca puede costar menos. Se permiten factores iguales
+  (por ejemplo, todos a 1.00 si la encargada no quiere recargo).
+- Cuerpo estricto: un campo de más (`id`, `creadaPorId`, `vigenteDesde`…) es un 400 con un detalle por campo.
+  Errores de los factores en `factores.BAJA`, `factores.MEDIA` y `factores.ALTA`.
+
+**Dos cambios a la vez.** La transacción toma primero un **bloqueo consultivo de PostgreSQL**
+(`pg_advisory_xact_lock`): si dos peticiones llegan a la vez, la segunda espera a la primera y cierra la versión
+que esta acaba de crear. Nunca quedan dos versiones vigentes (hay una prueba con 5 POST simultáneos) y cada
+versión cerrada termina exactamente cuando empieza la siguiente. No hizo falta ninguna migración.
+
+### Depurar versiones duplicadas (`npm run db:depurar-versiones-precios`)
+
+Antes de que el POST fuera idempotente, las ejecuciones de newman dejaban versiones cerradas con los mismos
+valores que la siguiente (y un «volver atrás» aún puede dejar valores repetidos no consecutivos). El script (opción A) ordena las versiones por `vigenteDesde` y **borra** una versión solo si:
+está **cerrada** (la vigente nunca se borra), su tarifa y sus tres factores son **idénticos a los de la
+siguiente** y **no tiene cotizaciones** (las versiones con cotizaciones nunca se tocan, RN-02).
+
+```sh
+npm run db:depurar-versiones-precios -- --simular   # SIEMPRE primero: tabla de lo que haría, sin escribir nada
+npm run db:depurar-versiones-precios -- --aplicar   # borra en una transacción, volviendo a comprobar todo
+```
+
+Exige exactamente uno de los dos argumentos (sin ninguno o con ambos falla sin tocar nada). Usa la
+`DATABASE_URL` del `.env` (no la imprime) y muestra una fila por versión con la acción (`BORRAR` /
+`CONSERVAR`), el motivo y, al final, «Se borrarían N versiones; se conservarían M.». No se ejecuta
+automáticamente tras Postman. La lógica está en `src/modules/configuracion-precios/depuracion-versiones.ts`.
 
 ## Formato de errores
 
@@ -1005,6 +1177,13 @@ Protecciones (`scripts/limpieza-datos-prueba.ts`, con pruebas en Vitest):
   regular estricta: `[NEWMAN] x` o `[newman]x` no cuentan), en la misma transacción y **después** de los clientes
   de prueba. Si una categoría de prueba tiene servicios o un material de prueba se usa en un servicio o una
   cotización que no es de prueba, **no se borra nada** y se explica el motivo.
+- **Configuración de precios (3.1):** la carpeta «Precios y receta» no cambia la configuración real: guarda los
+  valores vigentes, crea una versión con valores **marca** imposibles en la realidad (tarifa **9876.54** y factores
+  **4.97 / 4.98 / 4.99**) y enseguida crea otra con los valores que había. La limpieza borra las versiones marca
+  **cerradas** y sin cotizaciones (tienen que coincidir los cuatro valores; nunca toca una versión real). Si newman
+  se cortara antes de restaurar y la vigente fuera la marca, la limpieza crea una versión nueva con los valores de
+  la última versión real. Queda en el historial una versión por ejecución con los **mismos** valores que la
+  vigente anterior (no se puede evitar sin editar versiones, que nunca se editan).
 
 No hay ningún endpoint HTTP para borrar usuarios: no es un requisito del DERCAS y sería una superficie de
 ataque innecesaria. La limpieza es una herramienta de desarrollo que vive en `scripts/` (fuera de `src/` y de

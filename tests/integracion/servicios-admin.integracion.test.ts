@@ -57,7 +57,15 @@ interface Servicio {
   descripcion: string | null;
   dimensionesOrientativas: string | null;
   observaciones: string | null;
-  materiales: { id: string; nombre: string; unidad: string; activo: boolean }[];
+  materiales: {
+    id: string;
+    nombre: string;
+    unidad: string;
+    activo: boolean;
+    cantidadReferencial: string | null;
+  }[];
+  horasManoObraReferencia: string | null;
+  cotizable: boolean;
   fotos: Foto[];
   creadoEn: string;
   actualizadoEn: string;
@@ -71,10 +79,12 @@ const CLAVES_FICHA = [
   'activo',
   'actualizadoEn',
   'categoria',
+  'cotizable',
   'creadoEn',
   'descripcion',
   'dimensionesOrientativas',
   'fotos',
+  'horasManoObraReferencia',
   'id',
   'materiales',
   'nombre',
@@ -210,9 +220,23 @@ describe('servicios del catálogo y fotos (integración)', () => {
         fotos: [],
       });
       expect(servicio.materiales).toEqual([
-        { id: materialB, nombre: `${P}Pincel`, unidad: 'unidad', activo: true },
-        { id: materialA, nombre: `${P}Pintura acrílica`, unidad: 'unidad', activo: true },
+        {
+          id: materialB,
+          nombre: `${P}Pincel`,
+          unidad: 'unidad',
+          activo: true,
+          cantidadReferencial: null,
+        },
+        {
+          id: materialA,
+          nombre: `${P}Pintura acrílica`,
+          unidad: 'unidad',
+          activo: true,
+          cantidadReferencial: null,
+        },
       ]);
+      // Sin receta (sin horas ni cantidades): no se puede cotizar en la app.
+      expect(servicio).toMatchObject({ horasManoObraReferencia: null, cotizable: false });
     });
 
     it('solo con lo mínimo: descripción, precio y materiales vacíos', async () => {
@@ -371,6 +395,7 @@ describe('servicios del catálogo y fotos (integración)', () => {
         'activo',
         'actualizadoEn',
         'categoria',
+        'cotizable',
         'creadoEn',
         'id',
         'nombre',
@@ -382,6 +407,132 @@ describe('servicios del catálogo y fotos (integración)', () => {
       expect((todos.body as Listado).paginacion.total).toBe(2);
       const mal = await peticion('get', '/servicios?categoriaId=x&activo=si');
       expect(mal.status).toBe(400);
+    });
+  });
+
+  describe('receta del servicio (RF-08, base de RF-07)', () => {
+    let recetaId = '';
+    const ficha = async () =>
+      (
+        (await peticion('get', `/servicios/${recetaId}`)).body as {
+          servicio: Servicio;
+        }
+      ).servicio;
+    const cantidades = (servicio: Servicio) =>
+      Object.fromEntries(servicio.materiales.map((m) => [m.id, m.cantidadReferencial]));
+
+    it('POST con horas y materiales con cantidad → 201, textos con 2 decimales y cotizable', async () => {
+      const res = await peticion('post', '/servicios').send({
+        categoriaId,
+        nombre: `${P}Piñata con receta`,
+        horasManoObraReferencia: 4.5,
+        materiales: [
+          { materialId: materialA, cantidadReferencial: 2 },
+          { materialId: materialB, cantidadReferencial: '0.5' },
+        ],
+      });
+      expect(res.status).toBe(201);
+      const servicio = (res.body as { servicio: Servicio }).servicio;
+      recetaId = servicio.id;
+      expect(servicio.horasManoObraReferencia).toBe('4.50');
+      expect(cantidades(servicio)).toEqual({ [materialA]: '2.00', [materialB]: '0.50' });
+      expect(servicio.cotizable).toBe(true);
+    });
+
+    it('el resumen del listado trae cotizable pero no las horas', async () => {
+      const res = await peticion(
+        'get',
+        `/servicios?q=${encodeURIComponent(`${P}Piñata con receta`)}`,
+      );
+      const [resumen] = (res.body as Listado).datos;
+      expect(resumen?.cotizable).toBe(true);
+      expect(Object.keys(resumen ?? {})).not.toContain('horasManoObraReferencia');
+    });
+
+    it('materialIds (2.2) quita y añade materiales SIN tocar las cantidades de los que siguen', async () => {
+      const solo = await peticion('patch', `/servicios/${recetaId}`).send({
+        materialIds: [materialA],
+      });
+      expect(cantidades((solo.body as { servicio: Servicio }).servicio)).toEqual({
+        [materialA]: '2.00',
+      });
+      const ambos = await peticion('patch', `/servicios/${recetaId}`).send({
+        materialIds: [materialB, materialA],
+      });
+      const servicio = (ambos.body as { servicio: Servicio }).servicio;
+      expect(cantidades(servicio)).toEqual({ [materialA]: '2.00', [materialB]: null });
+      expect(servicio.cotizable).toBe(true);
+    });
+
+    it('materiales REEMPLAZA la lista y las cantidades; sin cantidades no es cotizable', async () => {
+      const res = await peticion('patch', `/servicios/${recetaId}`).send({
+        materiales: [{ materialId: materialA, cantidadReferencial: null }],
+      });
+      const servicio = (res.body as { servicio: Servicio }).servicio;
+      expect(cantidades(servicio)).toEqual({ [materialA]: null });
+      expect(servicio.cotizable).toBe(false);
+      await expect(
+        prisma.servicioMaterial.findMany({ where: { servicioId: recetaId } }),
+      ).resolves.toHaveLength(1);
+    });
+
+    it('un material DESACTIVADO no cuenta para la receta', async () => {
+      await peticion('patch', `/servicios/${recetaId}`).send({
+        materiales: [{ materialId: materialA, cantidadReferencial: '3' }],
+      });
+      expect((await ficha()).cotizable).toBe(true);
+      await prisma.material.update({ where: { id: materialA }, data: { activo: false } });
+      try {
+        const servicio = await ficha();
+        expect(servicio.cotizable).toBe(false);
+        expect(cantidades(servicio)).toEqual({ [materialA]: '3.00' });
+      } finally {
+        await prisma.material.update({ where: { id: materialA }, data: { activo: true } });
+      }
+      expect((await ficha()).cotizable).toBe(true);
+    });
+
+    it('horasManoObraReferencia null las borra y deja de ser cotizable', async () => {
+      const res = await peticion('patch', `/servicios/${recetaId}`).send({
+        horasManoObraReferencia: null,
+      });
+      expect((res.body as { servicio: Servicio }).servicio).toMatchObject({
+        horasManoObraReferencia: null,
+        cotizable: false,
+      });
+    });
+
+    it('400: materialIds y materiales a la vez, horas y cantidades fuera de rango, material desactivado', async () => {
+      const ambos = await peticion('patch', `/servicios/${recetaId}`).send({
+        materialIds: [materialA],
+        materiales: [{ materialId: materialA, cantidadReferencial: 1 }],
+      });
+      expect(ambos.status).toBe(400);
+      expect((ambos.body as CuerpoError).error.detalles?.map((d) => d.campo)).toEqual([
+        'materiales',
+      ]);
+      const rangos = await peticion('patch', `/servicios/${recetaId}`).send({
+        horasManoObraReferencia: 1000,
+        materiales: [{ materialId: materialA, cantidadReferencial: '1.001' }],
+      });
+      expect(rangos.status).toBe(400);
+      expect((rangos.body as CuerpoError).error.detalles?.map((d) => d.campo).sort()).toEqual([
+        'horasManoObraReferencia',
+        'materiales.0.cantidadReferencial',
+      ]);
+      const inactivo = await peticion('patch', `/servicios/${recetaId}`).send({
+        materiales: [{ materialId: materialInactivo, cantidadReferencial: 1 }],
+      });
+      expect(inactivo.status).toBe(400);
+      expect((inactivo.body as CuerpoError).error.detalles).toEqual([
+        {
+          campo: 'materiales',
+          ubicacion: 'body',
+          mensaje: `Estos materiales están desactivados y no se pueden añadir: ${P}Barniz viejo.`,
+        },
+      ]);
+      // Nada de lo anterior cambió la receta.
+      expect(cantidades(await ficha())).toEqual({ [materialA]: '3.00' });
     });
   });
 

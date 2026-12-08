@@ -30,6 +30,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:limpiar-pruebas": "tsx scripts/limpiar-datos-prueba.ts",
+    "db:depurar-versiones-precios": "tsx scripts/depurar-versiones-precios.ts",
     "db:studio": "prisma studio"
   },
   "repository": {

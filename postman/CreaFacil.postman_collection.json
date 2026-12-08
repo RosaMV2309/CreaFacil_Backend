@@ -1885,7 +1885,7 @@
                   "pm.collectionVariables.set('idServicio', servicio.id);",
                   "",
                   "pm.test('devuelve la ficha completa con el precio en texto y el material habitual', function () {",
-                  "    pm.expect(Object.keys(servicio).sort()).to.eql(['activo', 'actualizadoEn', 'categoria', 'creadoEn', 'descripcion', 'dimensionesOrientativas', 'fotos', 'id', 'materiales', 'nombre', 'numeroFotos', 'observaciones', 'portadaUrl', 'precioBaseReferencial']);",
+                  "    pm.expect(Object.keys(servicio).sort()).to.eql(['activo', 'actualizadoEn', 'categoria', 'cotizable', 'creadoEn', 'descripcion', 'dimensionesOrientativas', 'fotos', 'horasManoObraReferencia', 'id', 'materiales', 'nombre', 'numeroFotos', 'observaciones', 'portadaUrl', 'precioBaseReferencial']);",
                   "    pm.expect(servicio.nombre).to.eql(pm.collectionVariables.get('nombreServicio'));",
                   "    pm.expect(servicio.categoria.id).to.eql(pm.collectionVariables.get('idCategoria'));",
                   "    pm.expect(servicio.precioBaseReferencial).to.eql('35.50');",
@@ -2013,7 +2013,7 @@
                   "pm.test('devuelve el resumen paginado del servicio de esta ejecución', function () {",
                   "    pm.expect(cuerpo.paginacion).to.eql({ pagina: 1, porPagina: 20, total: 1, totalPaginas: 1 });",
                   "    const s = cuerpo.datos[0];",
-                  "    pm.expect(Object.keys(s).sort()).to.eql(['activo', 'actualizadoEn', 'categoria', 'creadoEn', 'id', 'nombre', 'numeroFotos', 'portadaUrl', 'precioBaseReferencial']);",
+                  "    pm.expect(Object.keys(s).sort()).to.eql(['activo', 'actualizadoEn', 'categoria', 'cotizable', 'creadoEn', 'id', 'nombre', 'numeroFotos', 'portadaUrl', 'precioBaseReferencial']);",
                   "    pm.expect(s.id).to.eql(pm.collectionVariables.get('idServicio'));",
                   "    pm.expect(Object.keys(s.categoria).sort()).to.eql(['activa', 'id', 'nombre']);",
                   "    pm.expect(s.numeroFotos).to.eql(0);",
@@ -2078,9 +2078,9 @@
                   "pm.test('responde 200 con la ficha completa', function () {",
                   "    pm.response.to.have.status(200);",
                   "    const servicio = pm.response.json().servicio;",
-                  "    pm.expect(Object.keys(servicio).sort()).to.eql(['activo', 'actualizadoEn', 'categoria', 'creadoEn', 'descripcion', 'dimensionesOrientativas', 'fotos', 'id', 'materiales', 'nombre', 'numeroFotos', 'observaciones', 'portadaUrl', 'precioBaseReferencial']);",
+                  "    pm.expect(Object.keys(servicio).sort()).to.eql(['activo', 'actualizadoEn', 'categoria', 'cotizable', 'creadoEn', 'descripcion', 'dimensionesOrientativas', 'fotos', 'horasManoObraReferencia', 'id', 'materiales', 'nombre', 'numeroFotos', 'observaciones', 'portadaUrl', 'precioBaseReferencial']);",
                   "    pm.expect(servicio.dimensionesOrientativas).to.eql('Pared de hasta 3 m');",
-                  "    pm.expect(Object.keys(servicio.materiales[0]).sort()).to.eql(['activo', 'id', 'nombre', 'unidad']);",
+                  "    pm.expect(Object.keys(servicio.materiales[0]).sort()).to.eql(['activo', 'cantidadReferencial', 'id', 'nombre', 'unidad']);",
                   "});"
                 ]
               }
@@ -2946,11 +2946,11 @@
                   "        pm.expect(Object.keys(c).sort()).to.eql(['descripcion', 'id', 'nombre', 'servicios']);",
                   "        pm.expect(c.servicios).to.not.be.empty;",
                   "        c.servicios.forEach(function (s) {",
-                  "            pm.expect(Object.keys(s).sort()).to.eql(['id', 'nombre', 'portadaUrl', 'precioReferencial']);",
+                  "            pm.expect(Object.keys(s).sort()).to.eql(['cotizable', 'id', 'nombre', 'portadaUrl', 'precioReferencial']);",
                   "            if (s.precioReferencial !== null) { pm.expect(Object.keys(s.precioReferencial).sort()).to.eql(['desde', 'esReferencial']); }",
                   "        });",
                   "    });",
-                  "    pm.expect(pm.response.text()).to.not.match(/\"(activo|activa|precioUnitario|precioBaseReferencial|clave|tipoMime|tamanoBytes|creadoEn|orden)\"/);",
+                  "    pm.expect(pm.response.text()).to.not.match(/\"(activo|activa|precioUnitario|precioBaseReferencial|horasManoObraReferencia|cantidadReferencial|clave|tipoMime|tamanoBytes|creadoEn|orden)\"/);",
                   "});"
                 ]
               }
@@ -3042,7 +3042,7 @@
                   "const servicio = pm.response.json().servicio;",
                   "pm.test('lista blanca: claves exactas de la ficha', function () {",
                   "    pm.expect(Object.keys(pm.response.json())).to.eql(['servicio']);",
-                  "    pm.expect(Object.keys(servicio).sort()).to.eql(['categoria', 'descripcion', 'dimensionesOrientativas', 'fotos', 'id', 'materialesHabituales', 'nombre', 'observaciones', 'precioReferencial']);",
+                  "    pm.expect(Object.keys(servicio).sort()).to.eql(['categoria', 'cotizable', 'descripcion', 'dimensionesOrientativas', 'fotos', 'id', 'materialesHabituales', 'nombre', 'observaciones', 'precioReferencial']);",
                   "    pm.expect(Object.keys(servicio.categoria).sort()).to.eql(['id', 'nombre']);",
                   "    servicio.fotos.forEach(function (f) { pm.expect(Object.keys(f)).to.eql(['url']); });",
                   "});",
@@ -3057,7 +3057,7 @@
                   "pm.test('sin precios ni ids de materiales ni datos internos', function () {",
                   "    const texto = pm.response.text();",
                   "    pm.expect(texto).to.not.include(pm.collectionVariables.get('idMaterial'));",
-                  "    pm.expect(texto).to.not.match(/\"(precioUnitario|unidad|activo|activa|clave|tipoMime|tamanoBytes|horasManoObraReferencia|creadoEn)\"/);",
+                  "    pm.expect(texto).to.not.match(/\"(precioUnitario|unidad|activo|activa|clave|tipoMime|tamanoBytes|horasManoObraReferencia|cantidadReferencial|creadoEn)\"/);",
                   "});"
                 ]
               }
@@ -3421,6 +3421,698 @@
       ]
     },
     {
+      "name": "Precios y receta",
+      "description": "ConfiguraciÃ³n de precios por versiones (RF-08) y receta de los servicios (horas de mano de obra y cantidades de los materiales; base de RF-07). La carpeta NO cambia la configuraciÃ³n real: guarda los valores vigentes, crea una versiÃ³n con valores MARCA (tarifa 9876.54 y factores 4.97 / 4.98 / 4.99) y enseguida crea otra con los valores que habÃ­a. `npm run db:limpiar-pruebas` borra las versiones marca cerradas (y, si newman se cortara antes de restaurar, devuelve la vigente a los valores reales). Los datos del catÃ¡logo empiezan por Â«[newman] Â» y tambiÃ©n se borran al final.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{tokenAdmin}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Ver la configuraciÃ³n de precios (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('vigente con la tarifa y los factores en texto con 2 decimales (RF-08)', function () {",
+                  "    pm.expect(cuerpo.vigente.costoManoObraHora).to.match(/^\\d+\\.\\d{2}$/);",
+                  "    ['BAJA', 'MEDIA', 'ALTA'].forEach(function (nivel) {",
+                  "        pm.expect(cuerpo.vigente.factores[nivel]).to.match(/^\\d\\.\\d{2}$/);",
+                  "    });",
+                  "    pm.expect(cuerpo.vigente).to.not.have.property('vigenteHasta');",
+                  "    pm.expect(cuerpo.historial).to.be.an('array');",
+                  "});",
+                  "// Valores actuales: las dos peticiones siguientes los reenvían y NO deben crear ninguna versión.",
+                  "pm.collectionVariables.set('idConfiguracionInicial', cuerpo.vigente.id);",
+                  "pm.collectionVariables.set('configuracionInicial', JSON.stringify({",
+                  "    costoManoObraHora: cuerpo.vigente.costoManoObraHora,",
+                  "    factores: cuerpo.vigente.factores",
+                  "}));",
+                  "pm.collectionVariables.set('historialInicial', String(cuerpo.historial.length));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-precios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-precios"]
+            },
+            "description": "Versión vigente (tarifa por hora y factores BAJA, MEDIA y ALTA, en texto con 2 decimales) y el historial de versiones anteriores, de la más reciente a la más antigua. Guarda los valores actuales en `configuracionInicial` para reenviarlos sin crear versiones."
+          },
+          "response": []
+        },
+        {
+          "name": "Mismos valores: no crea versión (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200 (no se crea ninguna versión)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('creada es false y la vigente y el historial no cambian (RF-08)', function () {",
+                  "    pm.expect(cuerpo.creada).to.eql(false);",
+                  "    pm.expect(cuerpo.vigente.id).to.eql(pm.collectionVariables.get('idConfiguracionInicial'));",
+                  "    pm.expect(String(cuerpo.historial.length)).to.eql(pm.collectionVariables.get('historialInicial'));",
+                  "    const inicial = JSON.parse(pm.collectionVariables.get('configuracionInicial'));",
+                  "    pm.expect(cuerpo.vigente.costoManoObraHora).to.eql(inicial.costoManoObraHora);",
+                  "    pm.expect(cuerpo.vigente.factores).to.eql(inicial.factores);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{configuracionInicial}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-precios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-precios"]
+            },
+            "description": "Idempotente (RF-08): si la tarifa y los factores son IGUALES a los de la vigente, no se crea ninguna versión: responde 200 con `creada: false` y la configuración tal como estaba. La colección NO cambia valores (eso se prueba en Vitest contra la BD de pruebas), así que ejecutarla no deja versiones nuevas aunque se corte."
+          },
+          "response": []
+        },
+        {
+          "name": "Mismos valores con otro formato decimal (200)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mismos valores sin ceros finales (5.00 → 5, 1.50 → 1.5): la comparación es decimal exacta.",
+                  "const inicial = JSON.parse(pm.collectionVariables.get('configuracionInicial'));",
+                  "const corto = function (texto) { return texto.replace(/\\.?0+$/, ''); };",
+                  "pm.collectionVariables.set('configuracionReformateada', JSON.stringify({",
+                  "    costoManoObraHora: corto(inicial.costoManoObraHora),",
+                  "    factores: { BAJA: corto(inicial.factores.BAJA), MEDIA: corto(inicial.factores.MEDIA), ALTA: corto(inicial.factores.ALTA) }",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200 (no se crea ninguna versión)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('5 == 5.00: tampoco crea versión', function () {",
+                  "    pm.expect(cuerpo.creada).to.eql(false);",
+                  "    pm.expect(cuerpo.vigente.id).to.eql(pm.collectionVariables.get('idConfiguracionInicial'));",
+                  "    pm.expect(String(cuerpo.historial.length)).to.eql(pm.collectionVariables.get('historialInicial'));",
+                  "    const inicial = JSON.parse(pm.collectionVariables.get('configuracionInicial'));",
+                  "    pm.expect(cuerpo.vigente.costoManoObraHora).to.eql(inicial.costoManoObraHora);",
+                  "    pm.expect(cuerpo.vigente.factores).to.eql(inicial.factores);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{configuracionReformateada}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-precios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-precios"]
+            },
+            "description": "Los mismos valores escritos con otro formato (sin ceros finales) también se consideran iguales: 200 con `creada: false`."
+          },
+          "response": []
+        },
+        {
+          "name": "Factores desordenados (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "const error = pm.response.json().error;",
+                  "pm.test('VALIDACION con un detalle en cada factor que rompe el orden', function () {",
+                  "    pm.expect(error.codigo).to.eql('VALIDACION');",
+                  "    const campos = error.detalles.map(function (d) { return d.campo; });",
+                  "    pm.expect(campos).to.include.members(['factores.MEDIA', 'factores.ALTA']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"costoManoObraHora\": \"5.00\",\n  \"factores\": {\n    \"BAJA\": \"1.50\",\n    \"MEDIA\": \"1.25\",\n    \"ALTA\": \"1.00\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-precios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-precios"]
+            },
+            "description": "Los factores deben cumplir BAJA â‰¤ MEDIA â‰¤ ALTA: un diseÃ±o mÃ¡s complejo nunca cuesta menos."
+          },
+          "response": []
+        },
+        {
+          "name": "ConfiguraciÃ³n de precios con el token del cliente (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('PROHIBIDO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('PROHIBIDO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-precios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-precios"]
+            },
+            "description": "Un cliente no puede ver ni cambiar la configuraciÃ³n de precios (RN-05)."
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: crear una categorÃ­a para la receta (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Prefijo Â«[newman] Â»: `npm run db:limpiar-pruebas` borra estos datos al final.",
+                  "const marca = pm.collectionVariables.get('marcaCatalogo') || Date.now().toString();",
+                  "pm.collectionVariables.set('nombreCategoriaReceta', '[newman] Recetas ' + marca);",
+                  "pm.collectionVariables.set('nombreMaterialReceta', '[newman] Fomix receta ' + marca);",
+                  "pm.collectionVariables.set('nombreServicioReceta', '[newman] PiÃ±ata con receta ' + marca);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idCategoriaReceta', pm.response.json().categoria.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreCategoriaReceta}}\",\n  \"orden\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/categorias",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "categorias"]
+            },
+            "description": "CategorÃ­a [newman] activa para el servicio con receta. Guarda `idCategoriaReceta`."
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: crear un material para la receta (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idMaterialReceta', pm.response.json().material.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreMaterialReceta}}\",\n  \"unidad\": \"lÃ¡mina\",\n  \"precioUnitario\": \"0.75\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/materiales",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "materiales"]
+            },
+            "description": "Material [newman] activo. Guarda `idMaterialReceta`."
+          },
+          "response": []
+        },
+        {
+          "name": "Crear un servicio con receta (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const servicio = pm.response.json().servicio;",
+                  "pm.collectionVariables.set('idServicioReceta', servicio.id);",
+                  "pm.test('la ficha de administraciÃ³n trae las horas y las cantidades en texto', function () {",
+                  "    pm.expect(servicio.horasManoObraReferencia).to.eql('2.50');",
+                  "    pm.expect(servicio.materiales[0].cantidadReferencial).to.eql('3.00');",
+                  "});",
+                  "pm.test('con horas y un material activo con cantidad â†’ cotizable', function () {",
+                  "    pm.expect(servicio.cotizable).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"categoriaId\": \"{{idCategoriaReceta}}\",\n  \"nombre\": \"{{nombreServicioReceta}}\",\n  \"horasManoObraReferencia\": 2.5,\n  \"materiales\": [\n    { \"materialId\": \"{{idMaterialReceta}}\", \"cantidadReferencial\": 3 }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/servicios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "servicios"]
+            },
+            "description": "Receta (RF-08): `horasManoObraReferencia` y `materiales: [{ materialId, cantidadReferencial }]` (texto o nÃºmero, > 0, 2 decimales). `cotizable` es true si hay horas > 0 y al menos un material ACTIVO con cantidad > 0. Guarda `idServicioReceta`."
+          },
+          "response": []
+        },
+        {
+          "name": "materialIds y materiales a la vez (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('VALIDACION en el campo materiales', function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.codigo).to.eql('VALIDACION');",
+                  "    pm.expect(error.detalles[0].campo).to.eql('materiales');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"materialIds\": [\"{{idMaterialReceta}}\"],\n  \"materiales\": [\n    { \"materialId\": \"{{idMaterialReceta}}\", \"cantidadReferencial\": 1 }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/servicios/{{idServicioReceta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "servicios", "{{idServicioReceta}}"]
+            },
+            "description": "`materialIds` (contrato de la 2.2) cambia la lista sin tocar las cantidades; `materiales` reemplaza la lista con sus cantidades. No pueden llegar los dos."
+          },
+          "response": []
+        },
+        {
+          "name": "CatÃ¡logo: el servicio con receta es cotizable (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "function servicioEnCatalogo(cuerpo) {",
+                  "    const id = pm.collectionVariables.get('idServicioReceta');",
+                  "    return cuerpo.categorias.flatMap(function (c) { return c.servicios; }).find(function (s) { return s.id === id; });",
+                  "}",
+                  "pm.test('el servicio [newman] aparece con cotizable = true', function () {",
+                  "    pm.expect(servicioEnCatalogo(pm.response.json()).cotizable).to.be.true;",
+                  "});",
+                  "pm.test('no expone las horas ni las cantidades de la receta (lista blanca)', function () {",
+                  "    const texto = pm.response.text();",
+                  "    pm.expect(texto).to.not.include('horasManoObraReferencia');",
+                  "    pm.expect(texto).to.not.include('cantidadReferencial');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogo?categoriaId={{idCategoriaReceta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["catalogo"],
+              "query": [
+                {
+                  "key": "categoriaId",
+                  "value": "{{idCategoriaReceta}}"
+                }
+              ]
+            },
+            "description": "CatÃ¡logo PÃšBLICO: solo el booleano `cotizable`, sin horas ni cantidades."
+          },
+          "response": []
+        },
+        {
+          "name": "Ficha pÃºblica: cotizable sin exponer la receta (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('cotizable = true', function () {",
+                  "    pm.expect(pm.response.json().servicio.cotizable).to.be.true;",
+                  "});",
+                  "pm.test('no expone las horas ni las cantidades de la receta (lista blanca)', function () {",
+                  "    const texto = pm.response.text();",
+                  "    pm.expect(texto).to.not.include('horasManoObraReferencia');",
+                  "    pm.expect(texto).to.not.include('cantidadReferencial');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogo/servicios/{{idServicioReceta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["catalogo", "servicios", "{{idServicioReceta}}"]
+            },
+            "description": "Ficha PÃšBLICA: `cotizable` true. La app mostrarÃ¡ Â«Pedir cotizaciÃ³nÂ»."
+          },
+          "response": []
+        },
+        {
+          "name": "Quitar las horas de la receta (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const servicio = pm.response.json().servicio;",
+                  "pm.test('sin horas â†’ cotizable = false (la cantidad se conserva)', function () {",
+                  "    pm.expect(servicio.horasManoObraReferencia).to.be.null;",
+                  "    pm.expect(servicio.materiales[0].cantidadReferencial).to.eql('3.00');",
+                  "    pm.expect(servicio.cotizable).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"horasManoObraReferencia\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/servicios/{{idServicioReceta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "servicios", "{{idServicioReceta}}"]
+            },
+            "description": "`horasManoObraReferencia: null` borra las horas: el servicio deja de ser cotizable."
+          },
+          "response": []
+        },
+        {
+          "name": "CatÃ¡logo: sin horas no es cotizable (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "function servicioEnCatalogo(cuerpo) {",
+                  "    const id = pm.collectionVariables.get('idServicioReceta');",
+                  "    return cuerpo.categorias.flatMap(function (c) { return c.servicios; }).find(function (s) { return s.id === id; });",
+                  "}",
+                  "pm.test('el servicio [newman] aparece con cotizable = false', function () {",
+                  "    pm.expect(servicioEnCatalogo(pm.response.json()).cotizable).to.be.false;",
+                  "});",
+                  "pm.test('no expone las horas ni las cantidades de la receta (lista blanca)', function () {",
+                  "    const texto = pm.response.text();",
+                  "    pm.expect(texto).to.not.include('horasManoObraReferencia');",
+                  "    pm.expect(texto).to.not.include('cantidadReferencial');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogo?categoriaId={{idCategoriaReceta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["catalogo"],
+              "query": [
+                {
+                  "key": "categoriaId",
+                  "value": "{{idCategoriaReceta}}"
+                }
+              ]
+            },
+            "description": "Con `cotizable` false la app mostrarÃ¡ Â«Se cotiza por WhatsAppÂ»."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Errores",
       "description": "Contrato de errores de la API: siempre JSON con `{ error: { codigo, mensaje, detalles? } }` y el código HTTP correcto (RNF-02). Los 401 de autenticación están en la carpeta Autenticación; los 403 por rol llegarán en la subfase 1.2 (RF-02).",
       "item": [
@@ -3723,8 +4415,58 @@
       "value": ""
     },
     {
+      "key": "idConfiguracionInicial",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "configuracionInicial",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nombreCategoriaReceta",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idCategoriaReceta",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nombreMaterialReceta",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idMaterialReceta",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nombreServicioReceta",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idServicioReceta",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "urlFotoGrande",
       "value": ""
+    },
+    {
+      "key": "historialInicial",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "configuracionReformateada",
+      "value": "",
+      "type": "string"
     }
   ]
 }
