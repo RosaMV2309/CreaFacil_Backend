@@ -8,12 +8,21 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { crearApp } from '../../src/app.js';
 import { crearAlmacenamientoDisco } from '../../src/shared/almacenamiento/disco.js';
 import { generarHashPassword } from '../../src/shared/security/password.js';
+import {
+  jpegConExif,
+  jpegOrientacion6,
+  lisa,
+  pngConDimensiones,
+  pngFalso,
+  pngTransparente,
+} from '../imagenes-prueba.js';
 import { crearPrismaDePrueba, envDeIntegracion } from './base-datos.js';
 
 const P = '[servicios-test] ';
@@ -22,14 +31,8 @@ const PASSWORD = 'Clave-Servicios-2026';
 const ID_INEXISTENTE = '00000000-0000-4000-8000-000000000000';
 const URL_BASE = 'http://api.servicios.test';
 
-/** PNG real de 1×1 (el mismo que usa Postman en postman/fixtures). */
+/** PNG real opaco de 16×16 (el mismo que usa Postman en postman/fixtures). */
 const PNG = readFileSync(join(import.meta.dirname, '../../postman/fixtures/foto-prueba.png'));
-const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]);
-const WEBP = Buffer.concat([
-  Buffer.from('RIFF'),
-  Buffer.from([0x24, 0, 0, 0]),
-  Buffer.from('WEBPVP8 '),
-]);
 
 interface CuerpoError {
   error: {
@@ -536,37 +539,99 @@ describe('servicios del catálogo y fotos (integración)', () => {
   describe('fotos', () => {
     const fotos: Foto[] = [];
 
+    /** Comprueba que el archivo guardado, su fila y la URL coinciden con el resultado procesado. */
+    async function comprobarGuardada(foto: Foto, mime: string, ext: string) {
+      expect(Object.keys(foto).sort()).toEqual(['id', 'orden', 'url']);
+      expect(foto.url).toMatch(new RegExp(`^${URL_BASE}/uploads/[0-9a-f-]{36}\\.${ext}$`));
+      expect(foto.url).not.toContain('foto');
+      const archivo = readFileSync(join(almacenamiento.carpeta, claveDe(foto.url)));
+      const meta = await sharp(archivo).metadata();
+      expect(meta.format).toBe(ext === 'jpg' ? 'jpeg' : ext);
+      expect(meta.exif).toBeUndefined();
+      const fila = await prisma.imagenServicio.findUniqueOrThrow({ where: { id: foto.id } });
+      expect([fila.clave, fila.tipoMime, fila.tamanoBytes]).toEqual([
+        claveDe(foto.url),
+        mime,
+        archivo.length,
+      ]);
+      return { archivo, meta };
+    }
+
     it.each([
-      ['PNG', PNG, 'mi foto.png', 'image/png', 'png'],
-      ['JPG', JPG, 'foto.jpg', 'image/jpeg', 'jpg'],
-      ['WebP', WEBP, 'foto.webp', 'image/webp', 'webp'],
+      ['PNG opaco', () => Promise.resolve(PNG), 'mi foto.png', 'image/png', 'image/jpeg', 'jpg'],
+      ['JPG', () => lisa(64, 48).jpeg().toBuffer(), 'foto.jpg', 'image/jpeg', 'image/jpeg', 'jpg'],
+      [
+        'WebP',
+        () => lisa(64, 48).webp().toBuffer(),
+        'foto.webp',
+        'image/webp',
+        'image/jpeg',
+        'jpg',
+      ],
+      ['PNG transparente', () => pngTransparente(), 't.png', 'image/png', 'image/webp', 'webp'],
     ])(
-      'sube un %s → 201 con URL absoluta y nombre aleatorio',
-      async (_t, bytes, nombre, mime, ext) => {
-        const res = await subir(servicioId, bytes, nombre, mime);
+      'sube un %s → 201, se procesa y se guarda con el tipo, tamaño y extensión REALES',
+      async (_t, crear, nombre, mimeEnviado, mime, ext) => {
+        const res = await subir(servicioId, await crear(), nombre, mimeEnviado);
         expect(res.status).toBe(201);
         const foto = (res.body as { foto: Foto }).foto;
         fotos.push(foto);
-        expect(Object.keys(foto).sort()).toEqual(['id', 'orden', 'url']);
         expect(foto.orden).toBe(fotos.length - 1);
-        expect(foto.url).toMatch(new RegExp(`^${URL_BASE}/uploads/[0-9a-f-]{36}\\.${ext}$`));
-        expect(foto.url).not.toContain('foto');
-        expect(readFileSync(join(almacenamiento.carpeta, claveDe(foto.url)))).toEqual(bytes);
-        const fila = await prisma.imagenServicio.findUniqueOrThrow({ where: { id: foto.id } });
-        expect([fila.clave, fila.tipoMime, fila.tamanoBytes]).toEqual([
-          claveDe(foto.url),
-          mime,
-          bytes.length,
-        ]);
+        const { meta } = await comprobarGuardada(foto, mime, ext);
+        if (ext === 'webp') {
+          expect(meta.hasAlpha).toBe(true);
+        }
       },
     );
 
     it('GET /uploads/<archivo> sin token → 200 con el Content-Type real', async () => {
-      const png = fotos[0];
-      const res = await request(app).get(`/uploads/${claveDe(png?.url ?? '')}`);
+      const primera = fotos[0];
+      const res = await request(app).get(`/uploads/${claveDe(primera?.url ?? '')}`);
       expect(res.status).toBe(200);
-      expect(res.headers['content-type']).toBe('image/png');
+      expect(res.headers['content-type']).toBe('image/jpeg');
       expect(res.headers['x-content-type-options']).toBe('nosniff');
+    });
+
+    it('foto de teléfono 4000×3000 con EXIF y GPS → ≤ 1280 px, ≤ 500 KB y sin EXIF ni GPS', async () => {
+      const original = await jpegConExif();
+      expect(original.length).toBeGreaterThan(5 * 1024 * 1024); // ya no cabía en el límite antiguo
+      const res = await subir(servicioId, original, 'IMG_20261202.jpg', 'image/jpeg');
+      expect(res.status).toBe(201);
+      const foto = (res.body as { foto: Foto }).foto;
+      fotos.push(foto);
+      const { archivo, meta } = await comprobarGuardada(foto, 'image/jpeg', 'jpg');
+      expect([meta.width, meta.height]).toEqual([1280, 960]);
+      expect(archivo.length).toBeLessThanOrEqual(500 * 1024);
+      expect(archivo.includes('CreaFacil Telefono')).toBe(false);
+      const descarga = await request(app).get(`/uploads/${claveDe(foto.url)}`);
+      expect(Number(descarga.headers['content-length'])).toBe(archivo.length);
+    });
+
+    it('orientación EXIF 6 → se guarda ya girada (400×600)', async () => {
+      const res = await subir(servicioId, await jpegOrientacion6(), 'vertical.jpg', 'image/jpeg');
+      expect(res.status).toBe(201);
+      const foto = (res.body as { foto: Foto }).foto;
+      fotos.push(foto);
+      const { meta } = await comprobarGuardada(foto, 'image/jpeg', 'jpg');
+      expect([meta.width, meta.height, meta.orientation]).toEqual([400, 600, undefined]);
+    });
+
+    it('el nombre es aleatorio: la misma foto subida dos veces tiene claves distintas', () => {
+      const claves = fotos.map((f) => claveDe(f.url));
+      expect(new Set(claves).size).toBe(claves.length);
+    });
+
+    it.each([
+      ['firma PNG con contenido ilegible', pngFalso, 'No se pudo leer la imagen'],
+      ['imagen de 60 MP («bomba»)', () => pngConDimensiones(10_000, 6_000), 'demasiados píxeles'],
+    ])('%s → 400 VALIDACION en el campo foto, sin guardar nada', async (_t, crear, texto) => {
+      const antes = archivosEnDisco();
+      const res = await subir(servicioId, await crear(), 'x.png');
+      expect(res.status).toBe(400);
+      const error = (res.body as CuerpoError).error;
+      expect(error).toMatchObject({ codigo: 'VALIDACION', detalles: [{ campo: 'foto' }] });
+      expect(error.mensaje).toContain(texto);
+      expect(archivosEnDisco()).toEqual(antes);
     });
 
     it('un archivo DISFRAZADO (.png que es texto o un ejecutable) se rechaza sin guardar nada', async () => {
@@ -583,13 +648,29 @@ describe('servicios del catálogo y fotos (integración)', () => {
       expect(archivosEnDisco()).toEqual(antes);
     });
 
-    it('más de 5 MB → 413 sin guardar nada', async () => {
+    it('más de 10 MB → 413 con el mensaje en español, sin guardar nada', async () => {
       const antes = archivosEnDisco();
-      const grande = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
+      const grande = Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]);
       const res = await subir(servicioId, grande, 'grande.png');
       expect(res.status).toBe(413);
-      expect((res.body as CuerpoError).error.codigo).toBe('ARCHIVO_DEMASIADO_GRANDE');
+      expect((res.body as CuerpoError).error).toEqual({
+        codigo: 'ARCHIVO_DEMASIADO_GRANDE',
+        mensaje: 'La foto supera el máximo de 10 MB.',
+      });
       expect(archivosEnDisco()).toEqual(antes);
+    });
+
+    it('FOTO_MAX_MB=1 → una foto de 2 MB da 413 «máximo de 1 MB»', async () => {
+      const appUnMb = crearApp(
+        { ...envDeIntegracion(), FOTO_MAX_MB: 1 },
+        { prisma, almacenamiento },
+      );
+      const res = await request(appUnMb)
+        .post(`/api/v1/admin/servicios/${servicioId}/fotos`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .attach('foto', Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024)]), 'x.png');
+      expect(res.status).toBe(413);
+      expect((res.body as CuerpoError).error.mensaje).toBe('La foto supera el máximo de 1 MB.');
     });
 
     it('un nombre con path traversal no sale de la carpeta: se guarda con nombre aleatorio', async () => {

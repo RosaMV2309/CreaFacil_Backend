@@ -138,6 +138,7 @@ Decisiones clave:
 | `LOGIN_VENTANA_MINUTOS` | No          | Ventana del límite de intentos en minutos, de 1 a 1440 (por defecto `15`)                  |
 | `UPLOADS_DIR`           | No          | Carpeta de las fotos del catálogo (por defecto `uploads`, ignorada por Git)                |
 | `PUBLIC_BASE_URL`       | No          | Origen público de la API para las URL de las fotos (por defecto `http://localhost:<PORT>`) |
+| `FOTO_MAX_MB`           | No          | Tamaño máximo de una foto subida en MB, entero de 1 a 50 (por defecto `10`); más → 413     |
 | `ADMIN_EMAIL`           | Seed        | Correo de la administradora inicial                                                        |
 | `ADMIN_PASSWORD`        | Seed        | Contraseña inicial (8 a 72 caracteres; se guarda como hash)                                |
 | `ADMIN_NOMBRE`          | No          | Nombre de la administradora (por defecto `Administradora`)                                 |
@@ -728,14 +729,15 @@ completa.
 
 ### Límites y seguridad de las fotos
 
-- **Máximo 5 MB** por foto (multer en memoria con límite → 413 `ARCHIVO_DEMASIADO_GRANDE`) y **8 fotos por
+- **Máximo 10 MB** por foto (`FOTO_MAX_MB`; multer en memoria con límite → 413 `ARCHIVO_DEMASIADO_GRANDE`,
+  «La foto supera el máximo de 10 MB.») y **8 fotos por
   servicio** (409). La comprobación definitiva se hace en una transacción que bloquea la fila del servicio
   (`SELECT … FOR UPDATE`): dos subidas simultáneas no pueden superar el máximo.
 - **Tipo por el contenido real** (firma o «magic bytes»): JPEG `FF D8 FF`, PNG `89 50 4E 47 0D 0A 1A 0A`,
   WebP `RIFF….WEBP`. La extensión y el Content-Type del cliente se ignoran. Si no coincide → **400
   `VALIDACION`** en el campo `foto` (se usa 400 y no 415 para que las apps lo traten como un error del
   formulario, igual que el resto de validaciones).
-- **Nombre aleatorio** `<uuid v4>.<extensión del tipo detectado>`; el nombre original nunca se usa. Toda clave
+- **Nombre aleatorio** `<uuid v4>.<extensión del formato final>`; el nombre original nunca se usa. Toda clave
   se valida con una expresión estricta y la ruta se comprueba dentro de la carpeta: sin path traversal.
 - Solo se admite un archivo en el campo `foto` y ningún otro campo (400). Un formulario mal formado → 400
   `SOLICITUD_INVALIDA`.
@@ -747,6 +749,35 @@ completa.
 - Al borrar una foto se borra el registro y después el archivo, y las demás se renumeran 0..n-1 (la 0 es la
   portada). Si se borra un registro pero el archivo falla, se registra un aviso y la petición termina bien.
 - `uploads/` está en `.gitignore`: ningún archivo subido entra en Git.
+
+### Procesamiento de fotos (Fase 2 · 2.8b; RF-04, RNF-02)
+
+Cada foto se procesa con [sharp](https://sharp.pixelplumbing.com/) en `src/shared/imagenes/procesar-imagen.ts`,
+**después** de validar la firma y **antes** de `AlmacenamientoArchivos.guardar()` (la interfaz intercambiable no
+cambia: recibe el resultado ya procesado).
+
+| Paso              | Detalle                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| Recepción         | Hasta `FOTO_MAX_MB` (10 MB) → si no, **413** `ARCHIVO_DEMASIADO_GRANDE`                             |
+| Firma             | JPEG, PNG o WebP por su contenido → si no, **400** `VALIDACION`                                     |
+| Lectura           | sharp debe poder leerla; dañada o incompleta → **400** «No se pudo leer la imagen…»                 |
+| Límite de píxeles | Máximo **50 MP** (8192×6144; cubre las cámaras de 48/50 MP) → si no, **400** «…demasiados píxeles…» |
+| Orientación       | `.rotate()` aplica la orientación EXIF: las fotos del teléfono no salen giradas                     |
+| Tamaño            | Lado más largo **≤ 1280 px** (`fit: 'inside'`, `withoutEnlargement`: las pequeñas no se agrandan)   |
+| Compresión        | **≤ ~500 KB**: calidad 82 y bajando de 8 en 8 hasta 50; si no basta, −15 % de dimensiones           |
+| Formato           | **JPEG** si no tiene transparencia real; **WebP** si la tiene (JPEG no admite transparencia)        |
+
+- **Privacidad:** el archivo final **no tiene EXIF, GPS, XMP, IPTC ni perfil ICC** (se decodifica a píxeles y se
+  vuelve a codificar; no se usa `withMetadata()` ni `keepExif()`). Las pruebas lo comprueban
+  (`sharp(...).metadata().exif === undefined`).
+- En `imagenes_servicio` se guardan el `tipo_mime` y el `tamano_bytes` **reales del resultado**, y la clave lleva su
+  extensión (`.jpg` o `.webp`). **Sin cambios en la base de datos.**
+- Ejemplo real: JPEG de teléfono 4000×3000 con EXIF y GPS de 5,9 MB → JPEG 1280×960 de ~430 KB sin EXIF.
+- sharp es asíncrono (hilos de libuv): no bloquea el servidor. Una foto de 12 MP tarda ~1 s.
+- **Las fotos subidas antes de este cambio NO se reprocesan**: siguen igual en `uploads/`.
+- Compatibilidad: sharp 0.35 trae binarios precompilados (`@img/sharp-win32-x64`, `@img/sharp-linux-x64`…), sin
+  `postinstall`: npm 11 no pide aprobar scripts y la CI (ubuntu, `npm ci`) los instala desde `package-lock.json`.
+- Para las apps: «Hasta 10 MB; la foto se ajustará automáticamente».
 
 ## Catálogo público (RF-03, RF-04, RF-05, RN-01)
 

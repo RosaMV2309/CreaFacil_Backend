@@ -53,8 +53,9 @@ export interface AlmacenamientoArchivos {
 /** Ruta pública (fuera de /api/v1) desde la que la API sirve los archivos guardados en disco. */
 export const RUTA_PUBLICA_ARCHIVOS = '/uploads';
 
-/** Tamaño máximo de una foto: 5 MB (decisión de la Fase 2). */
-export const TAMANO_MAXIMO_FOTO = 5 * 1024 * 1024;
+/** Tamaño máximo de una foto recibida por defecto: 10 MB (2.8b; configurable con FOTO_MAX_MB). */
+export const FOTO_MAX_MB_POR_DEFECTO = 10;
+export const TAMANO_MAXIMO_FOTO = FOTO_MAX_MB_POR_DEFECTO * 1024 * 1024;
 
 /**
  * Formato de las claves: UUID v4 en minúsculas + extensión del tipo detectado. Se usa para generar

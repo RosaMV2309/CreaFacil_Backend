@@ -55,6 +55,7 @@ export function crearRouterApi(
       prisma: dependencias.prisma,
       tokens,
       almacenamiento: dependencias.almacenamiento,
+      fotoMaxBytes: env.FOTO_MAX_MB * 1024 * 1024,
     }),
   );
 

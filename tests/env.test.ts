@@ -15,6 +15,15 @@ describe('cargarEnv', () => {
     expect(env.CORS_ORIGIN).toEqual(['http://localhost:5000']);
   });
 
+  it('FOTO_MAX_MB: 10 por defecto y configurable (2.8b)', () => {
+    expect(cargarEnv(envValido).FOTO_MAX_MB).toBe(10);
+    expect(cargarEnv({ ...envValido, FOTO_MAX_MB: '15' }).FOTO_MAX_MB).toBe(15);
+  });
+
+  it.each(['0', '51', '2.5', 'diez'])('rechaza FOTO_MAX_MB=%j', (valor) => {
+    expect(() => cargarEnv({ ...envValido, FOTO_MAX_MB: valor })).toThrow(/FOTO_MAX_MB/);
+  });
+
   it('separa varios orígenes de CORS', () => {
     const env = cargarEnv({ ...envValido, CORS_ORIGIN: 'http://a.com, http://b.com' });
     expect(env.CORS_ORIGIN).toEqual(['http://a.com', 'http://b.com']);

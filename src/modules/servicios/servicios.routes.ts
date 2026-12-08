@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import { Router } from 'express';
 
-import type { AlmacenamientoArchivos } from '../../shared/almacenamiento/almacenamiento.js';
+import {
+  type AlmacenamientoArchivos,
+  TAMANO_MAXIMO_FOTO,
+} from '../../shared/almacenamiento/almacenamiento.js';
 import type { PrismaClient } from '../../shared/database/prisma.js';
 import { validate } from '../../shared/middlewares/validate.js';
 import { crearFotosRepository } from './fotos.repository.js';
@@ -32,6 +35,7 @@ import { crearServiciosService } from './servicios.service.js';
 export function crearServiciosAdminRouter(
   prisma: PrismaClient,
   almacenamiento: AlmacenamientoArchivos,
+  tamanoMaximoFoto = TAMANO_MAXIMO_FOTO,
 ): Router {
   const controlador = crearServiciosController(
     crearServiciosService(crearServiciosRepository(prisma), almacenamiento),
@@ -39,6 +43,7 @@ export function crearServiciosAdminRouter(
       repositorio: crearFotosRepository(prisma),
       almacenamiento,
       uuid: randomUUID,
+      tamanoMaximo: tamanoMaximoFoto,
     }),
   );
 
@@ -50,7 +55,7 @@ export function crearServiciosAdminRouter(
   router.post(
     '/:id/fotos',
     validate(esquemasSubirFoto),
-    crearRecepcionFoto(),
+    crearRecepcionFoto(tamanoMaximoFoto),
     controlador.subirFoto,
   );
   router.patch('/:id/fotos/orden', validate(esquemasOrdenarFotos), controlador.ordenarFotos);

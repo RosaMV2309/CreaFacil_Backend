@@ -23,12 +23,17 @@ import type { FotosRepository } from '../src/modules/servicios/fotos.repository.
 import {
   crearFotosService,
   MENSAJE_DEMASIADO_GRANDE,
+  MENSAJE_DEMASIADOS_PIXELES,
   MENSAJE_FOTO_NO_EXISTE,
   MENSAJE_LIMITE,
   MENSAJE_NO_ES_IMAGEN,
+  MENSAJE_NO_SE_PUEDE_LEER,
   MENSAJE_ORDEN_NO_COINCIDE,
   MENSAJE_SIN_FOTO,
+  mensajeDemasiadoGrande,
 } from '../src/modules/servicios/fotos.service.js';
+import { ErrorImagen, type ProcesadorImagen } from '../src/shared/imagenes/procesar-imagen.js';
+import { lisa } from './imagenes-prueba.js';
 import { crearRecepcionFoto, traducirErrorSubida } from '../src/modules/servicios/fotos.subida.js';
 import type {
   ServicioGuardado,
@@ -721,14 +726,57 @@ describe('reglas de las fotos (repositorio y almacenamiento falsos)', () => {
       ...cambios,
     };
     const avisar = vi.fn();
+    // Procesador falso: devuelve los mismos bytes con el tipo detectado (el real se prueba en
+    // tests/procesar-imagen.test.ts y en la integración). Así estas reglas no dependen de sharp.
+    const procesar = vi.fn<ProcesadorImagen>((contenido) => {
+      const tipo = detectarTipoImagen(contenido);
+      return Promise.resolve({
+        contenido,
+        tipoMime: tipo?.tipoMime === 'image/webp' ? 'image/webp' : 'image/jpeg',
+        extension: tipo?.extension === 'webp' ? 'webp' : 'jpg',
+        ancho: 1,
+        alto: 1,
+      });
+    });
     const servicio = crearFotosService({
       repositorio,
       almacenamiento,
       uuid: () => UUID_FIJO,
       avisar,
+      procesar,
     });
-    return { servicio, repositorio, almacenamiento, avisar };
+    return { servicio, repositorio, almacenamiento, avisar, procesar };
   }
+
+  it.each([
+    ['no-decodificable', MENSAJE_NO_SE_PUEDE_LEER],
+    ['demasiados-pixeles', MENSAJE_DEMASIADOS_PIXELES],
+  ] as const)('si el procesador dice «%s» → 400 en el campo foto, sin guardar', async (m, msg) => {
+    const { servicio, almacenamiento, procesar } = preparar();
+    procesar.mockRejectedValueOnce(new ErrorImagen(m));
+    const error = await errorDe(servicio.subir(ID, { contenido: BYTES.jpg }));
+    expect([error.estado, error.codigo, error.message]).toEqual([400, 'VALIDACION', msg]);
+    expect(error.detalles).toEqual([{ campo: 'foto', ubicacion: 'body', mensaje: msg }]);
+    expect(almacenamiento.archivos.size).toBe(0);
+  });
+
+  it('un fallo inesperado del procesador no se disfraza de 400', async () => {
+    const { servicio, procesar } = preparar();
+    procesar.mockRejectedValueOnce(new Error('sin memoria'));
+    await expect(servicio.subir(ID, { contenido: BYTES.jpg })).rejects.toThrow('sin memoria');
+  });
+
+  it('tamaño máximo configurable: el 413 dice el límite configurado', async () => {
+    const servicio = crearFotosService({
+      repositorio: { contar: () => Promise.resolve(0) } as unknown as FotosRepository,
+      almacenamiento: crearAlmacenamientoMemoria('http://cdn.test'),
+      uuid: () => UUID_FIJO,
+      tamanoMaximo: 1024 * 1024,
+    });
+    const error = await errorDe(servicio.subir(ID, { contenido: Buffer.alloc(1024 * 1024 + 1) }));
+    expect([error.estado, error.message]).toEqual([413, 'La foto supera el máximo de 1 MB.']);
+    expect(MENSAJE_DEMASIADO_GRANDE).toBe('La foto supera el máximo de 10 MB.');
+  });
 
   it('sube: guarda con nombre aleatorio + extensión del tipo detectado y responde la URL', async () => {
     const { servicio, repositorio, almacenamiento } = preparar();
@@ -863,7 +911,9 @@ describe('reglas de las fotos (repositorio y almacenamiento falsos)', () => {
 
     const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     eliminar.mockRejectedValue(new Error('EPERM'));
-    await expect(servicio.subir(ID, { contenido: BYTES.png })).rejects.toThrow(MENSAJE_LIMITE);
+    // Sin `procesar` inyectado se usa el procesador real (sharp): hace falta una imagen real.
+    const pngReal = await lisa(4, 4).png().toBuffer();
+    await expect(servicio.subir(ID, { contenido: pngReal })).rejects.toThrow(MENSAJE_LIMITE);
     expect(aviso).toHaveBeenCalledOnce();
     aviso.mockRestore();
   });
@@ -885,8 +935,13 @@ describe('subida multipart (multer en memoria)', () => {
     const res = await request(app).post('/subir').attach('foto', Buffer.alloc(200), 'a.png');
     expect(res.status).toBe(413);
     expect(res.body).toEqual({
-      error: { codigo: 'ARCHIVO_DEMASIADO_GRANDE', mensaje: MENSAJE_DEMASIADO_GRANDE },
+      error: { codigo: 'ARCHIVO_DEMASIADO_GRANDE', mensaje: mensajeDemasiadoGrande(64) },
     });
+  });
+
+  it('traducirErrorSubida sin límite explícito usa el de 10 MB', () => {
+    const error = traducirErrorSubida(new multer.MulterError('LIMIT_FILE_SIZE'));
+    expect([error.estado, error.message]).toEqual([413, MENSAJE_DEMASIADO_GRANDE]);
   });
 
   it.each([
