@@ -38,9 +38,17 @@ export interface ConfiguracionRespuesta {
   readonly historial: VersionHistoricaRespuesta[];
 }
 
+/**
+ * Respuesta del POST: la misma forma que el GET más `creada`. `creada: false` significa que los
+ * valores eran IGUALES a los de la vigente (RF-08): no se creó ninguna versión (HTTP 200).
+ */
+export interface ResultadoCrearConfiguracion extends ConfiguracionRespuesta {
+  readonly creada: boolean;
+}
+
 export interface ConfiguracionPreciosService {
   obtener(): Promise<ConfiguracionRespuesta>;
-  crear(datos: DatosConfiguracion, creadaPorId: string): Promise<ConfiguracionRespuesta>;
+  crear(datos: DatosConfiguracion, creadaPorId: string): Promise<ResultadoCrearConfiguracion>;
 }
 
 function aVigente(version: VersionGuardada): VersionVigenteRespuesta {
@@ -78,8 +86,9 @@ export function crearConfiguracionPreciosService(
     obtener: async () => armarConfiguracion(await repositorio.listarVersiones()),
 
     crear: async (datos, creadaPorId) => {
-      await repositorio.crearVersion(datos, creadaPorId);
-      return armarConfiguracion(await repositorio.listarVersiones());
+      // Si los valores no cambian, el repositorio no crea nada (comprobado dentro de la transacción).
+      const creada = await repositorio.crearVersion(datos, creadaPorId);
+      return { creada, ...armarConfiguracion(await repositorio.listarVersiones()) };
     },
   };
 }

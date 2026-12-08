@@ -23,7 +23,9 @@ export function crearConfiguracionPreciosController(
     },
     crear: async (_req, res) => {
       const { body } = datosValidados(res, esquemasCrearConfiguracion);
-      res.status(201).json(await servicio.crear(body, idUsuarioActual(res)));
+      const resultado = await servicio.crear(body, idUsuarioActual(res));
+      // 201 solo si se creó una versión; 200 si los valores eran los mismos (RF-08, idempotente).
+      res.status(resultado.creada ? 201 : 200).json(resultado);
     },
   };
 }
