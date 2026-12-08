@@ -161,9 +161,7 @@ export function describirErrorCloudinary(
   credenciales: Pick<CredencialesCloudinary, 'apiKey' | 'apiSecret'>,
 ): string {
   const interno =
-    typeof error === 'object' && error !== null && 'error' in error
-      ? (error).error
-      : error;
+    typeof error === 'object' && error !== null && 'error' in error ? error.error : error;
   let mensaje = 'error desconocido';
   let codigo: unknown;
   if (typeof interno === 'object' && interno !== null) {
