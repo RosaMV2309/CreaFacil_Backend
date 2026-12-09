@@ -22,6 +22,8 @@ import type { FiltroCatalogo } from './catalogo.schemas.js';
  *   la app lo muestra como «Desde $X (referencial)». Sin precio → `null`.
  * - Fase 3: `cotizable` (booleano) indica si el servicio se puede cotizar en la app. Si es false, la
  *   app muestra «Se cotiza por WhatsApp». NO se publican las horas ni las cantidades de la receta.
+ * - Fase 3 · 3.4a: la ficha añade `materialesCotizables` [{ id, nombre }] (materiales de la receta
+ *   que el cliente puede elegir al cotizar, RF-06). Vacía si no es cotizable.
  */
 
 export const MENSAJE_NO_DISPONIBLE = 'El servicio no existe o no está disponible.';
@@ -53,6 +55,11 @@ export interface CatalogoPublico {
   readonly categorias: CategoriaCatalogoPublica[];
 }
 
+export interface MaterialCotizable {
+  readonly id: string;
+  readonly nombre: string;
+}
+
 export interface FichaPublica {
   readonly id: string;
   readonly nombre: string;
@@ -61,6 +68,12 @@ export interface FichaPublica {
   readonly dimensionesOrientativas: string | null;
   readonly observaciones: string | null;
   readonly materialesHabituales: string[];
+  /**
+   * RF-06: materiales que el cliente puede elegir al cotizar (sus `id` son los que aceptan
+   * `POST /cotizaciones/calcular` y `POST /cotizaciones` en `materialIds`). Solo id y nombre: sin
+   * cantidades, unidades ni precios (RN-01, RF-07). Vacía si el servicio no es cotizable.
+   */
+  readonly materialesCotizables: MaterialCotizable[];
   readonly fotos: { readonly url: string }[];
   readonly precioReferencial: PrecioReferencial | null;
   /** true = se puede cotizar en la app; false = «Se cotiza por WhatsApp». */
@@ -99,6 +112,7 @@ export function fichaAPublica(
   ficha: FichaPublicaGuardada,
   almacenamiento: AlmacenamientoArchivos,
 ): FichaPublica {
+  const cotizable = esCotizable(ficha.horasManoObraReferencia, ficha.materialesDeReceta);
   return {
     id: ficha.id,
     nombre: ficha.nombre,
@@ -107,9 +121,12 @@ export function fichaAPublica(
     dimensionesOrientativas: ficha.dimensionesOrientativas,
     observaciones: ficha.observaciones,
     materialesHabituales: [...ficha.materiales],
+    materialesCotizables: cotizable
+      ? ficha.materialesCotizables.map((material) => ({ id: material.id, nombre: material.nombre }))
+      : [],
     fotos: ficha.fotos.map((foto) => ({ url: urlDeFoto(foto, almacenamiento) })),
     precioReferencial: aPrecioReferencial(ficha.precioBaseReferencial),
-    cotizable: esCotizable(ficha.horasManoObraReferencia, ficha.materialesDeReceta),
+    cotizable,
   };
 }
 

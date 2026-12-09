@@ -1,6 +1,6 @@
 import type { PrismaClient } from '../../shared/database/prisma.js';
 import { escaparLike } from '../../shared/utils/consultas.js';
-import { MATERIAL_DE_RECETA } from '../servicios/receta.js';
+import { esPositivo, MATERIAL_DE_RECETA } from '../servicios/receta.js';
 import type { FotoGuardada } from '../servicios/servicios.repository.js';
 
 /**
@@ -51,6 +51,11 @@ export interface FichaPublicaGuardada extends RecetaGuardada {
   readonly precioBaseReferencial: string | null;
   /** Nombres de los materiales habituales ACTIVOS, por nombre. */
   readonly materiales: string[];
+  /**
+   * Materiales de la RECETA (activos y con cantidad referencial > 0), por nombre: los mismos que
+   * aceptan las cotizaciones en `materialIds` (RF-06). Sin cantidades ni precios.
+   */
+  readonly materialesCotizables: { readonly id: string; readonly nombre: string }[];
   /** Ordenadas por `orden` (0 = portada). */
   readonly fotos: FotoGuardada[];
 }
@@ -152,8 +157,11 @@ export function crearCatalogoRepository(prisma: PrismaClient): CatalogoRepositor
           imagenes: { select: SELECCION_FOTO, orderBy: ORDEN_FOTOS },
           materialesHabituales: {
             where: { material: { activo: true } },
-            select: { material: { select: { nombre: true } } },
-            orderBy: { material: { nombre: 'asc' as const } },
+            select: {
+              cantidadReferencial: true,
+              material: { select: { id: true, nombre: true } },
+            },
+            orderBy: [{ material: { nombre: 'asc' as const } }, { materialId: 'asc' as const }],
           },
           ...SELECCION_RECETA,
         },
@@ -170,6 +178,10 @@ export function crearCatalogoRepository(prisma: PrismaClient): CatalogoRepositor
         observaciones: fila.observaciones,
         precioBaseReferencial: aTexto(fila.precioBaseReferencial),
         materiales: fila.materialesHabituales.map(({ material }) => material.nombre),
+        // Misma regla que MATERIAL_DE_RECETA (activo ya filtrado arriba; aquí, cantidad > 0).
+        materialesCotizables: fila.materialesHabituales
+          .filter(({ cantidadReferencial }) => esPositivo(aTexto(cantidadReferencial)))
+          .map(({ material }) => ({ id: material.id, nombre: material.nombre })),
         fotos: fila.imagenes,
         ...aReceta(fila),
       };
