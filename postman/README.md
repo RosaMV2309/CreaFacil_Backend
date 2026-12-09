@@ -249,3 +249,7 @@ ejecuta con `NODE_ENV=production` y no existe ningún endpoint HTTP para hacerlo
 
 Añade su petición en la carpeta de su módulo con pruebas de éxito, de validación (400),
 de autenticación (401) y de permisos (403), y comprueba que `npm run test:postman` sigue en verde.
+
+## Colección «Demo» (presentación)
+
+`CreaFacil-Demo.postman_collection.json`: 10 peticiones en orden con el flujo de cotización completo (administradora → cliente nuevo → catálogo → ficha → precios → cotización → envío → aceptación). Credenciales en un entorno local creado a partir de `demo.postman_environment.example.json` (vacío a propósito). `npm run demo:postman` la ejecuta con newman y después `npm run db:limpiar-pruebas`. Guía completa en `DEMO.md`.

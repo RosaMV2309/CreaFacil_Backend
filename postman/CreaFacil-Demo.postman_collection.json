@@ -1,0 +1,626 @@
+{
+  "info": {
+    "_postman_id": "6c1f2d3e-4a5b-4c6d-9e7f-de30c0f1a001",
+    "name": "CreaFácil · Demo",
+    "description": "Colección «Demo» para la presentación: 10 peticiones en orden, con variables encadenadas, que recorren el flujo de cotización: administradora → cliente nuevo → catálogo → ficha → precios → pedir cotización → ver (cliente y administradora) → enviar → aceptar.\n\nCredenciales: adminEmail y adminPassword van en un ENTORNO local (ver postman/demo.postman_environment.example.json), nunca en este archivo.\n\nDatos: solo crea el cliente «[newman] Cliente Demo» (correo @newman.creafacil.test) y su cotización; `npm run db:limpiar-pruebas` los borra. `npm run demo:postman` la ejecuta entera y limpia al terminar.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Demo",
+      "description": "Flujo de cotización de principio a fin (RF-01, RF-03, RF-04, RF-06, RF-07, RF-08, RF-09, RF-11, RF-12; RN-01, RN-05).",
+      "item": [
+        {
+          "name": "1. Iniciar sesión como administradora",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Las credenciales vienen del ENTORNO (adminEmail y adminPassword); nunca están en este archivo.",
+                  "pm.test('el entorno tiene adminEmail y adminPassword', function () {",
+                  "    pm.expect(pm.variables.get('adminEmail'), 'falta adminEmail en el entorno').to.be.a('string').and.not.be.empty;",
+                  "    pm.expect(pm.variables.get('adminPassword'), 'falta adminPassword en el entorno').to.be.a('string').and.not.be.empty;",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', () => pm.response.to.have.status(200));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('devuelve un token y el rol ADMIN', function () {",
+                  "    pm.expect(cuerpo.token.split('.')).to.have.lengthOf(3);",
+                  "    pm.expect(cuerpo.usuario.rol).to.eql('ADMIN');",
+                  "});",
+                  "pm.collectionVariables.set('tokenAdmin', cuerpo.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            },
+            "description": "POST /auth/login con adminEmail y adminPassword del entorno. Guarda {{tokenAdmin}}."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Registrar el cliente de demostración",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Correo ÚNICO en cada ejecución y en el dominio reservado de pruebas:",
+                  "// `npm run db:limpiar-pruebas` borra este cliente y su cotización al terminar la demo.",
+                  "pm.collectionVariables.set('emailClienteDemo', `demo+${Date.now()}@newman.creafacil.test`);",
+                  "pm.collectionVariables.set('passwordClienteDemo', 'Clave-Demo-2026');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', () => pm.response.to.have.status(201));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('el registro ya inicia sesión: devuelve token y rol CLIENTE', function () {",
+                  "    pm.expect(cuerpo.token.split('.')).to.have.lengthOf(3);",
+                  "    pm.expect(cuerpo.usuario.rol).to.eql('CLIENTE');",
+                  "    pm.expect(cuerpo.usuario.nombre).to.eql('[newman] Cliente Demo');",
+                  "});",
+                  "pm.test('nunca devuelve la contraseña ni su hash (RNF-01)', function () {",
+                  "    pm.expect(pm.response.text()).to.not.match(/passwordHash|password|\\$2[aby]\\$/);",
+                  "});",
+                  "pm.collectionVariables.set('tokenCliente', cuerpo.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"[newman] Cliente Demo\",\n  \"email\": \"{{emailClienteDemo}}\",\n  \"password\": \"{{passwordClienteDemo}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/registro",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "registro"]
+            },
+            "description": "POST /auth/registro: crea «[newman] Cliente Demo» con un correo único @newman.creafacil.test. El registro devuelve el token (sesión iniciada). Guarda {{tokenCliente}}."
+          },
+          "response": []
+        },
+        {
+          "name": "3. Ver el catálogo público",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200 sin sesión', () => pm.response.to.have.status(200));",
+                  "const { categorias } = pm.response.json();",
+                  "pm.test('muestra categorías activas con sus servicios', function () {",
+                  "    pm.expect(categorias).to.be.an('array').that.is.not.empty;",
+                  "    categorias.forEach((c) => pm.expect(c.servicios).to.be.an('array'));",
+                  "});",
+                  "const servicio = categorias.flatMap((c) => c.servicios).find((s) => s.nombre === pm.collectionVariables.get('nombreServicio'));",
+                  "pm.test('incluye «Piñata personalizada de cumpleaños» y es cotizable', function () {",
+                  "    pm.expect(servicio, 'servicio no encontrado en el catálogo').to.be.an('object');",
+                  "    pm.expect(servicio.cotizable).to.eql(true);",
+                  "});",
+                  "pm.collectionVariables.set('idServicio', servicio ? servicio.id : '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/catalogo",
+              "host": ["{{baseUrl}}"],
+              "path": ["catalogo"]
+            },
+            "description": "GET /catalogo (público): categorías activas con sus servicios activos. Guarda {{idServicio}} de la piñata."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Ver la ficha de la piñata con sus fotos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200 sin sesión', () => pm.response.to.have.status(200));",
+                  "const { servicio } = pm.response.json();",
+                  "pm.test('es la piñata, con precio «desde» referencial', function () {",
+                  "    pm.expect(servicio.nombre).to.eql(pm.collectionVariables.get('nombreServicio'));",
+                  "    pm.expect(servicio.precioReferencial.desde).to.match(/^\\d+\\.\\d{2}$/);",
+                  "    pm.expect(servicio.precioReferencial.esReferencial).to.eql(true);",
+                  "});",
+                  "pm.test('trae fotos con URL válida (Cloudinary o /uploads, da igual el proveedor)', function () {",
+                  "    pm.expect(servicio.fotos).to.be.an('array').that.is.not.empty;",
+                  "    servicio.fotos.forEach((f) => pm.expect(f.url).to.match(/^https?:\\/\\/\\S+$/));",
+                  "});",
+                  "pm.test('no muestra datos internos (receta, horas, cantidades)', function () {",
+                  "    pm.expect(pm.response.text()).to.not.match(/horasManoObra|cantidadReferencial|costoManoObra/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/catalogo/servicios/{{idServicio}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["catalogo", "servicios", "{{idServicio}}"]
+            },
+            "description": "GET /catalogo/servicios/:id (público): ficha con descripción, materiales habituales, fotos y precio «desde»."
+          },
+          "response": []
+        },
+        {
+          "name": "5. Ver la configuración de precios vigente (administradora)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', () => pm.response.to.have.status(200));",
+                  "const { vigente } = pm.response.json();",
+                  "pm.test('tiene tarifa por hora y factores BAJA ≤ MEDIA ≤ ALTA', function () {",
+                  "    pm.expect(vigente.costoManoObraHora).to.match(/^\\d+\\.\\d{2}$/);",
+                  "    const f = vigente.factores;",
+                  "    pm.expect(Number(f.BAJA)).to.be.at.most(Number(f.MEDIA));",
+                  "    pm.expect(Number(f.MEDIA)).to.be.at.most(Number(f.ALTA));",
+                  "});",
+                  "pm.collectionVariables.set('idConfiguracion', vigente.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-precios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-precios"]
+            },
+            "description": "GET /admin/configuracion-precios (solo ADMIN): tarifa de mano de obra y factores de complejidad vigentes (RF-08). Solo lectura."
+          },
+          "response": []
+        },
+        {
+          "name": "6. El cliente pide una cotización",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', () => pm.response.to.have.status(201));",
+                  "const c = pm.response.json();",
+                  "pm.test('queda PENDIENTE y marcada como estimada (RN-01)', function () {",
+                  "    pm.expect(c.estado).to.eql('PENDIENTE');",
+                  "    pm.expect(c.esEstimada).to.eql(true);",
+                  "    pm.expect(c.valorEstimado).to.match(/^\\d+\\.\\d{2}$/);",
+                  "    pm.expect(Number(c.valorEstimado)).to.be.above(0);",
+                  "    pm.expect(c.precioFinal).to.eql(null);",
+                  "});",
+                  "pm.collectionVariables.set('idCotizacion', c.id);",
+                  "pm.collectionVariables.set('valorEstimado', c.valorEstimado);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicio}}\",\n  \"complejidad\": \"MEDIA\",\n  \"cantidad\": 1,\n  \"anchoCm\": \"50\",\n  \"altoCm\": \"40\",\n  \"detallesDiseno\": \"[newman] Demo: unicornio con el nombre \\\"Sofía\\\", número 6, rosa y dorado\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "description": "POST /cotizaciones (CLIENTE): el servidor calcula el valor estimado con la receta, la tarifa y el factor MEDIA (RF-06, RF-07)."
+          },
+          "response": []
+        },
+        {
+          "name": "7. El cliente ve su cotización (solo el estimado)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "pm.test('ve el valor «Estimado» de su cotización', function () {",
+                  "    pm.expect(c.id).to.eql(pm.collectionVariables.get('idCotizacion'));",
+                  "    pm.expect(c.valorEstimado).to.eql(pm.collectionVariables.get('valorEstimado'));",
+                  "    pm.expect(c.esEstimada).to.eql(true);",
+                  "});",
+                  "pm.test('NO ve el desglose interno (materiales, mano de obra, factor)', function () {",
+                  "    pm.expect(c).to.not.have.property('desglose');",
+                  "    pm.expect(pm.response.text()).to.not.match(/subtotalMateriales|costoManoObra|factorComplejidad|precioUnitario/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion}}"]
+            },
+            "description": "GET /cotizaciones/:id (CLIENTE, solo las suyas — RN-05): sin desglose."
+          },
+          "response": []
+        },
+        {
+          "name": "8. La administradora ve el desglose completo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "const d = c.desglose;",
+                  "pm.test('ve el cliente y el desglose: materiales, mano de obra, factor y total', function () {",
+                  "    pm.expect(c.cliente.nombre).to.eql('[newman] Cliente Demo');",
+                  "    pm.expect(d.materiales).to.be.an('array').that.is.not.empty;",
+                  "    d.materiales.forEach((m) => pm.expect(m).to.include.keys('nombre', 'cantidad', 'precioUnitario', 'subtotal'));",
+                  "    pm.expect(d).to.include.keys('subtotalMateriales', 'horasManoObra', 'costoManoObraHora', 'costoManoObra', 'factorComplejidad', 'valorEstimado');",
+                  "    pm.expect(d.valorEstimado).to.eql(pm.collectionVariables.get('valorEstimado'));",
+                  "});",
+                  "pm.test('usa la configuración de precios vigente', function () {",
+                  "    pm.expect(d.configuracionPrecios.id).to.eql(pm.collectionVariables.get('idConfiguracion'));",
+                  "});",
+                  "pm.test('el total cuadra: (materiales + mano de obra) × factor', function () {",
+                  "    const total = Math.round((Number(d.subtotalMateriales) + Number(d.costoManoObra)) * Number(d.factorComplejidad) * 100 + 1e-6) / 100;",
+                  "    pm.expect(total.toFixed(2)).to.eql(d.valorEstimado);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacion}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacion}}"]
+            },
+            "description": "GET /admin/cotizaciones/:id (solo ADMIN): desglose con materiales, mano de obra, factor y versión de precios."
+          },
+          "response": []
+        },
+        {
+          "name": "9. La administradora envía la cotización",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "pm.test('queda ENVIADA con el precio final confirmado (ya no es estimada)', function () {",
+                  "    pm.expect(c.estado).to.eql('ENVIADA');",
+                  "    pm.expect(c.precioFinal).to.eql(pm.collectionVariables.get('valorEstimado'));",
+                  "    pm.expect(c.esEstimada).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": \"{{valorEstimado}}\",\n  \"observacionesAdmin\": \"Precio confirmado. Entrega en 5 días.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacion}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacion}}", "enviar"]
+            },
+            "description": "PATCH /admin/cotizaciones/:id/enviar (solo ADMIN): confirma el precio final (RF-11, RN-01)."
+          },
+          "response": []
+        },
+        {
+          "name": "10. El cliente acepta la cotización",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "pm.test('queda ACEPTADA con el precio acordado', function () {",
+                  "    pm.expect(c.estado).to.eql('ACEPTADA');",
+                  "    pm.expect(c.precioFinal).to.eql(pm.collectionVariables.get('valorEstimado'));",
+                  "    pm.expect(c.respondidaEn).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion}}", "aceptar"]
+            },
+            "description": "PATCH /cotizaciones/:id/aceptar (CLIENTE): acepta la cotización enviada (RF-12)."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('[común] responde en JSON', function () {",
+          "    pm.expect(pm.response.headers.get('Content-Type') || '').to.match(/application\\/json/);",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "nombreServicio",
+      "value": "Piñata personalizada de cumpleaños",
+      "type": "string"
+    },
+    {
+      "key": "tokenAdmin",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tokenCliente",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "emailClienteDemo",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "passwordClienteDemo",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idServicio",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idConfiguracion",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idCotizacion",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "valorEstimado",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
