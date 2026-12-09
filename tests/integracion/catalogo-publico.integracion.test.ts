@@ -273,6 +273,8 @@ describe('catálogo público (integración)', () => {
         dimensionesOrientativas: 'Pared de hasta 3 m',
         observaciones: 'Incluye boceto previo',
         materialesHabituales: [`${P}Pintura acrílica`],
+        // RF-06: solo los de la receta (activo y cantidad > 0), con id y nombre.
+        materialesCotizables: [{ id: ids.materialActivo, nombre: `${P}Pintura acrílica` }],
         fotos: [
           { url: expect.stringMatching(/-a\.png$/) as string },
           { url: expect.stringMatching(/-b\.png$/) as string },
@@ -297,7 +299,9 @@ describe('catálogo público (integración)', () => {
       const texto = JSON.stringify(res.body);
       expect(texto).not.toContain('12.34');
       expect(texto).not.toContain('4.50');
-      expect(texto).not.toContain(ids.materialActivo);
+      // La cantidad referencial (2) y la unidad no se publican; el id sí (materialesCotizables).
+      expect(texto).not.toContain('2.00');
+      expect(texto).not.toContain('litro');
     });
 
     it('un servicio sin fotos ni precio devuelve listas vacías y null', async () => {
@@ -307,6 +311,7 @@ describe('catálogo público (integración)', () => {
         servicio: {
           fotos: [],
           materialesHabituales: [],
+          materialesCotizables: [],
           precioReferencial: null,
           descripcion: null,
           cotizable: false,
@@ -320,8 +325,11 @@ describe('catálogo público (integración)', () => {
       });
       await prisma.material.update({ where: { id: material.id }, data: { activo: false } });
       try {
-        const { servicio } = (await ficha(ids.mural)).body as { servicio: { cotizable: boolean } };
+        const { servicio } = (await ficha(ids.mural)).body as {
+          servicio: { cotizable: boolean; materialesCotizables: unknown[] };
+        };
         expect(servicio.cotizable).toBe(false);
+        expect(servicio.materialesCotizables).toEqual([]);
       } finally {
         await prisma.material.update({ where: { id: material.id }, data: { activo: true } });
       }
