@@ -11,6 +11,8 @@ cómo arrancarlo desde cero y qué hacer si algo falla.
 - Catálogo de servicios por categorías, con portada y precio «desde» (RF-03).
 - Ficha de cada servicio con descripción, materiales habituales y galería de fotos (RF-04).
 - Botón de contacto por WhatsApp con el negocio (sin chat propio).
+- Pedir cotización: elige complejidad, cantidad, medidas y materiales y ve el estimado calculado por el servidor (RF-06, RF-07).
+- Mis cotizaciones: lista, detalle y botones Aceptar o Rechazar cuando la administradora la envía (RF-09).
 
 **Panel de la administradora** (`CreaFacil_AdminWeb`, navegador)
 
@@ -19,6 +21,9 @@ cómo arrancarlo desde cero y qué hacer si algo falla.
 - Servicios: crear, editar, activar y desactivar, con sus materiales habituales (RF-05).
 - Materiales con su precio (RF-08).
 - Fotos de cada servicio: subir, ordenar (la primera es la portada) y borrar.
+- Precios: tarifa por hora y factores de complejidad, con historial de versiones (RF-08).
+- Receta de cada servicio: horas y cantidades, con el estimado del servidor en baja, media y alta (RF-08).
+- Cotizaciones: lista con filtro por estado, desglose y «Enviar con precio final» (RF-09, RF-11).
 
 **Servidor y API** (`CreaFacil_Backend`)
 
@@ -31,7 +36,7 @@ cómo arrancarlo desde cero y qué hacer si algo falla.
 
 ## b) Qué NO está hecho todavía (no mostrarlo)
 
-- Pantallas de cotización en la app del cliente y en el panel (hoy solo por la API, con Postman).
+- Convertir una cotización aceptada en pedido.
 - Solicitudes con fotos de referencia.
 - Pedidos, agenda y avisos de cruce de fechas.
 - Notificaciones.
@@ -43,12 +48,32 @@ cómo arrancarlo desde cero y qué hacer si algo falla.
 > de la dueña del negocio y deben confirmarse con ella. Para dejarlas vacías otra vez, ver
 > «Si algo falla».
 
+## Recorrido en pantallas (presentación)
+
+Es el flujo principal completo, sin Postman. Antes de empezar, arranca todo con los comandos del
+apartado e). Usa una cuenta de cliente **nueva** para la demo: nombre que empiece por `[newman] `
+(por ejemplo «[newman] Ana Demo») y correo terminado en `@newman.creafacil.test`. Así, al terminar,
+`npm run db:limpiar-pruebas` borra esa cuenta y su cotización sin tocar los datos reales.
+
+| Paso | Dónde                                              | Qué hago                                                                                                                                                                                                   | Qué digo                                                                                                                                                     |
+| ---- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | App (`http://localhost:5000`)                      | Abro **Explorar el catálogo**, elijo una categoría y abro **Piñata de números**; paso las fotos.                                                                                                           | «El cliente ve los servicios con fotos, materiales y un precio “desde”. Así ya no tiene que preguntar lo mismo por WhatsApp.»                                |
+| 2    | App · ficha → **Pedir cotización**                 | Elijo complejidad **Baja**, cantidad **1** y pulso **Calcular estimado** (sale **$ 10,30**). Pulso **Enviar solicitud de cotización**, creo la cuenta `[newman]`, escribo los detalles del diseño y envío. | «El servidor calcula un estimado con la receta, la mano de obra y la complejidad. Es aproximado: queda **pendiente** hasta que la dueña confirme el precio.» |
+| 3    | Panel (`http://localhost:5001`) · **Cotizaciones** | Inicio sesión como administradora, filtro por **Pendiente**, abro la cotización recién creada, muestro el desglose y pulso **Enviar con precio final** (dejo 10.30 o escribo otro valor) → **Enviada**.    | «La administradora ve el desglose: materiales, mano de obra y factor. Ella decide el precio final; los precios quedan guardados aunque luego cambien.»       |
+| 4    | App · **Mis cotizaciones** (botón en el inicio)    | Recargo, abro la cotización («Lista para responder», «Precio confirmado por la administradora») y pulso **Aceptar** → **Aceptada**.                                                                        | «El cliente recibe el precio confirmado y decide. Al aceptarla, el siguiente paso será convertirla en pedido y planificar la fecha.»                         |
+
+Al terminar, en la terminal del backend: `npm run db:limpiar-pruebas`.
+
+> No uses las cotizaciones de ejemplo ya existentes para enviar o aceptar: deben quedarse como están.
+
 ## c) Cómo mostrarlo
 
 ### Pantallas
 
-1. **App del cliente** (`http://localhost:5000`): registro, catálogo, ficha con fotos y botón de WhatsApp.
-2. **Panel** (`http://localhost:5001`): inicio de sesión, categorías, servicios, materiales y fotos.
+1. **App del cliente** (`http://localhost:5000`): registro, catálogo, ficha con fotos, WhatsApp, pedir cotización y Mis cotizaciones.
+2. **Panel** (`http://localhost:5001`): inicio de sesión, categorías, servicios, materiales, fotos, precios, recetas y cotizaciones.
+
+El recorrido completo paso a paso está en «Recorrido en pantallas (presentación)».
 
 Los comandos para abrirlas están en el apartado e).
 
@@ -122,17 +147,7 @@ npm run dev
 
 Espera el mensaje «CreaFácil API escuchando en http://localhost:3000/api/v1».
 
-**Terminal 2 · Panel**
-
-```powershell
-cd C:\Proyectos\CreaFacil\CreaFacil_AdminWeb
-git switch develop
-git pull
-flutter pub get
-flutter run -d chrome --web-port 5001 --dart-define=API_URL=http://localhost:3000/api/v1
-```
-
-**Terminal 3 · App del cliente**
+**Terminal 2 · App del cliente**
 
 ```powershell
 cd C:\Proyectos\CreaFacil\CreaFacil_Frontend
@@ -143,6 +158,18 @@ flutter run -d chrome --web-port 5000 --dart-define=API_URL=http://localhost:300
 ```
 
 Sin `WHATSAPP_NUMERO`, el botón de WhatsApp aparece deshabilitado.
+
+**Terminal 3 · Panel**
+
+```powershell
+cd C:\Proyectos\CreaFacil\CreaFacil_AdminWeb
+git switch develop
+git pull
+flutter pub get
+flutter run -d chrome --web-port 5001 --dart-define=API_URL=http://localhost:3000/api/v1
+```
+
+Los puertos 5000 (app) y 5001 (panel) son obligatorios: la API solo acepta esos dos orígenes.
 
 **Postman:** abre la colección «Demo» con el entorno seleccionado (apartado c).
 
