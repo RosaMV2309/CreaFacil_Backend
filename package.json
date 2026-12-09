@@ -23,6 +23,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:postman": "node scripts/postman.js",
+    "demo:postman": "node scripts/demo-postman.js",
     "test:postman:ci": "npx --yes newman@6.2.3 run postman/CreaFacil.postman_collection.json -e postman/CreaFacil.ci.postman_environment.json --working-dir . --reporters cli,junit --reporter-junit-export newman/resultados-newman.xml",
     "postinstall": "prisma generate",
     "prisma:generate": "prisma generate",
