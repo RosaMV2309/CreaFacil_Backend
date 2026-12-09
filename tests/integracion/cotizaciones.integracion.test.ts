@@ -366,4 +366,73 @@ describe('cotizaciones (integración)', () => {
       .set(auth(tokens.admin));
     expect(noExiste.status).toBe(404);
   });
+
+  it('RF-06: los materialesCotizables de la ficha son exactamente los que aceptan las cotizaciones', async () => {
+    const material = (nombre: string, activo = true) =>
+      prisma.material.create({
+        data: { nombre: `${PREFIJO}${nombre}`, unidad: 'unidad', precioUnitario: '1.00', activo },
+      });
+    const sinCantidad = await material('Silicona sin cantidad');
+    const cero = await material('Escarcha cantidad cero');
+    const inactivo = await material('Barniz inactivo', false);
+    const servicio = await prisma.servicio.create({
+      data: {
+        nombre: `${PREFIJO}Coherencia`,
+        categoriaId: ids.categoria,
+        horasManoObraReferencia: '1.00',
+        materialesHabituales: {
+          create: [
+            { materialId: ids.materialB, cantidadReferencial: '1.00' },
+            { materialId: ids.materialA, cantidadReferencial: '0.50' },
+            { materialId: sinCantidad.id },
+            { materialId: cero.id, cantidadReferencial: '0' },
+            { materialId: inactivo.id, cantidadReferencial: '3.00' },
+          ],
+        },
+      },
+    });
+
+    const ficha = await request(app).get(`/api/v1/catalogo/servicios/${servicio.id}`);
+    expect(ficha.status).toBe(200);
+    const publica = (
+      ficha.body as {
+        servicio: { materialesCotizables: { id: string }[]; materialesHabituales: string[] };
+      }
+    ).servicio;
+    // Por nombre; sin el habitual sin cantidad, el de cantidad 0 ni el inactivo.
+    expect(publica.materialesCotizables).toEqual([
+      { id: ids.materialA, nombre: `${PREFIJO}Cartulina` },
+      { id: ids.materialB, nombre: `${PREFIJO}Pintura` },
+    ]);
+    // materialesHabituales no cambia: todos los activos, por nombre.
+    expect(publica.materialesHabituales).toEqual([
+      `${PREFIJO}Cartulina`,
+      `${PREFIJO}Escarcha cantidad cero`,
+      `${PREFIJO}Pintura`,
+      `${PREFIJO}Silicona sin cantidad`,
+    ]);
+
+    const ofrecidos = publica.materialesCotizables.map((m) => m.id);
+    const base = { servicioId: servicio.id, complejidad: 'BAJA', cantidad: 1 };
+    const calcular = (materialIds: string[]) =>
+      request(app)
+        .post('/api/v1/cotizaciones/calcular')
+        .send({ ...base, materialIds });
+    expect((await calcular(ofrecidos)).status).toBe(200);
+    expect((await calcular([ids.materialB])).status).toBe(200);
+    for (const fuera of [sinCantidad.id, cero.id, inactivo.id]) {
+      const res = await calcular([ids.materialA, fuera]);
+      expect(res.status).toBe(400);
+      expect((res.body as CuerpoError).error.detalles?.[0]?.campo).toBe('materialIds.1');
+    }
+
+    const guardar = (materialIds: string[]) =>
+      request(app)
+        .post('/api/v1/cotizaciones')
+        .set(auth(tokens.cliente))
+        .send({ ...base, materialIds, detallesDiseno: 'Prueba de coherencia de materiales' });
+    expect((await guardar(ofrecidos)).status).toBe(201);
+    expect((await guardar([ids.materialA])).status).toBe(201);
+    expect((await guardar([sinCantidad.id])).status).toBe(400);
+  });
 });

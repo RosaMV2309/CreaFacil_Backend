@@ -908,6 +908,9 @@ bajo `/admin`. Si llega un token, se ignora: la respuesta es la misma para todos
     "dimensionesOrientativas": "Pared de hasta 3 m",
     "observaciones": "Incluye boceto previo",
     "materialesHabituales": ["Pintura acrílica"],
+    "materialesCotizables": [
+      { "id": "5067fd61-cf8c-4e42-a1e7-64bf7d964680", "nombre": "Pintura acrílica" }
+    ],
     "fotos": [{ "url": "http://localhost:3000/uploads/3495016b-064a-423e-b454-5bbfa1f776b5.png" }],
     "precioReferencial": { "desde": "120.50", "esReferencial": true },
     "cotizable": true
@@ -917,13 +920,19 @@ bajo `/admin`. Si llega un token, se ignora: la respuesta es la misma para todos
 
 - **`cotizable`** (Fase 3): `true` → la app ofrece «Pedir cotización»; `false` → la app muestra **«Se cotiza
   por WhatsApp»**. Regla en «Receta del servicio». Las horas y las cantidades de la receta no se publican.
+- **`materialesCotizables`** (Fase 3 · 3.4a, RF-06): `[{ id, nombre }]` con **solo** los materiales de la
+  receta (activos y con cantidad referencial > 0), ordenados por nombre. Son los que el cliente puede elegir
+  al cotizar: sus `id` son exactamente los que aceptan `POST /cotizaciones/calcular` y `POST /cotizaciones` en
+  `materialIds`. Sin cantidades, unidades ni precios (el cliente no ve el desglose, RN-01/RF-07). Si
+  `cotizable` es `false`, es `[]`. `materialesHabituales` (nombres de todos los materiales activos, tengan o
+  no cantidad) **no cambia**.
 
 - 400 `VALIDACION` si el id no es un UUID (detalle `{ campo: "id", ubicacion: "params" }`).
 - 404 `NO_ENCONTRADO` **«El servicio no existe o no está disponible.»** si el servicio no existe, está
   desactivado o su categoría está desactivada. Es el **mismo cuerpo** en los tres casos, para no revelar
   si el servicio existe (RF-05).
-- `descripcion`, `dimensionesOrientativas` y `observaciones` pueden ser `null`; `fotos` y
-  `materialesHabituales` pueden ser `[]`.
+- `descripcion`, `dimensionesOrientativas` y `observaciones` pueden ser `null`; `fotos`,
+  `materialesHabituales` y `materialesCotizables` pueden ser `[]`.
 
 ### Precio referencial (RN-01), para las apps
 
@@ -948,9 +957,11 @@ objeto de la base de datos. Solo se exponen estos campos:
 | `materialesHabituales` (solo nombres de materiales **activos**)     | Informar de los materiales (RF-04) sin su configuración de costes               |
 | `precioReferencial { desde, esReferencial }`                        | «Desde $X (referencial)» (RN-01)                                                |
 | `cotizable` (booleano)                                              | «Pedir cotización» o «Se cotiza por WhatsApp» (Fase 3)                          |
+| `materialesCotizables[] { id, nombre }` (solo de la receta)         | Elegir materiales al cotizar (`materialIds`, RF-06)                             |
 
 **No se exponen nunca:** `activo`/`activa`, `orden`, recuentos de servicios o fotos, fechas, `horasManoObraReferencia`,
-cantidades de referencia, ids, unidades y **precios de los materiales** (son configuración interna de la cotización,
+cantidades de referencia, unidades y **precios de los materiales** (el único id de material publicado es el de
+`materialesCotizables`) (son configuración interna de la cotización,
 RF-08), ni de las fotos su `id`, `clave`, `tipoMime`, `tamanoBytes` u `orden`. Las pruebas de lista blanca recorren
 el JSON entero y fallan si aparece cualquier otra clave.
 
@@ -1079,6 +1090,9 @@ valorEstimado      = redondeo((subtotalMateriales + costoManoObra) × factorComp
 - Las medidas (`anchoCm`, `altoCm`) se **guardan** pero **no** cambian el cálculo. `cantidad`: entero de 1 a 100.
 - `materialIds` (opcional): el cliente elige entre los materiales habituales; sin él se usan todos los de la receta.
   Las cantidades siempre salen de la receta. Un material ajeno a la receta → 400 en `materialIds.<n>`.
+  **De dónde salen los ids:** de `materialesCotizables[].id` de la ficha pública
+  (`GET /api/v1/catalogo/servicios/:id`). Son exactamente los que se aceptan aquí (todos o un subconjunto);
+  cualquier otro id (un habitual sin cantidad, uno inactivo o ajeno) da 400.
 - Ejemplo: receta 4 h y 2.50 pliegos a 0.75; tarifa 5.00, MEDIA 1.25, cantidad 2 →
   materiales 5.00 × 0.75 = 3.75; mano de obra 4 × 2 × 5.00 = 40.00; (3.75 + 40.00) × 1.25 = **54.69**.
 

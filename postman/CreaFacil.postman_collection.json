@@ -3042,7 +3042,7 @@
                   "const servicio = pm.response.json().servicio;",
                   "pm.test('lista blanca: claves exactas de la ficha', function () {",
                   "    pm.expect(Object.keys(pm.response.json())).to.eql(['servicio']);",
-                  "    pm.expect(Object.keys(servicio).sort()).to.eql(['categoria', 'cotizable', 'descripcion', 'dimensionesOrientativas', 'fotos', 'id', 'materialesHabituales', 'nombre', 'observaciones', 'precioReferencial']);",
+                  "    pm.expect(Object.keys(servicio).sort()).to.eql(['categoria', 'cotizable', 'descripcion', 'dimensionesOrientativas', 'fotos', 'id', 'materialesCotizables', 'materialesHabituales', 'nombre', 'observaciones', 'precioReferencial']);",
                   "    pm.expect(Object.keys(servicio.categoria).sort()).to.eql(['id', 'nombre']);",
                   "    servicio.fotos.forEach(function (f) { pm.expect(Object.keys(f)).to.eql(['url']); });",
                   "});",
@@ -3052,6 +3052,7 @@
                   "    pm.expect(servicio.dimensionesOrientativas).to.eql('60 x 40 cm');",
                   "    pm.expect(servicio.fotos).to.eql([{ url: pm.collectionVariables.get('urlFotoPublica') }]);",
                   "    pm.expect(servicio.materialesHabituales).to.eql([pm.collectionVariables.get('nombreMaterial')]);",
+                  "    pm.expect(servicio.materialesCotizables, 'sin receta no hay materiales cotizables').to.eql([]);",
                   "    pm.expect(servicio.precioReferencial).to.eql({ desde: '120.50', esReferencial: true });",
                   "});",
                   "pm.test('sin precios ni ids de materiales ni datos internos', function () {",
@@ -3977,10 +3978,16 @@
                   "pm.test('cotizable = true', function () {",
                   "    pm.expect(pm.response.json().servicio.cotizable).to.be.true;",
                   "});",
+                  "pm.test('RF-06: materialesCotizables trae solo id y nombre de los materiales de la receta', function () {",
+                  "    const lista = pm.response.json().servicio.materialesCotizables;",
+                  "    pm.expect(lista).to.eql([{ id: pm.collectionVariables.get('idMaterialReceta'), nombre: pm.collectionVariables.get('nombreMaterialReceta') }]);",
+                  "    lista.forEach(function (m) { pm.expect(Object.keys(m).sort()).to.eql(['id', 'nombre']); });",
+                  "});",
                   "pm.test('no expone las horas ni las cantidades de la receta (lista blanca)', function () {",
                   "    const texto = pm.response.text();",
                   "    pm.expect(texto).to.not.include('horasManoObraReferencia');",
                   "    pm.expect(texto).to.not.include('cantidadReferencial');",
+                  "    pm.expect(texto).to.not.match(/\"(precioUnitario|unidad|cantidad)\"/);",
                   "});"
                 ]
               }

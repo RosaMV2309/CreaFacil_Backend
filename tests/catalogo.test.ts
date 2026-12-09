@@ -84,6 +84,13 @@ const FICHA: FichaPublicaGuardada = {
   observaciones: null,
   precioBaseReferencial: '120.50',
   materiales: ['Pintura acrílica'],
+  materialesCotizables: [
+    {
+      id: 'mat-1',
+      nombre: 'Pintura acrílica',
+      ...({ unidad: 'litro', cantidadReferencial: '2.00', precioUnitario: '9.99' } as object),
+    },
+  ],
   fotos: [foto('a.png'), foto(null, 'https://externa.test/b.jpg', 1)],
   horasManoObraReferencia: '4.50',
   materialesDeReceta: 1,
@@ -154,12 +161,26 @@ describe('catálogo público: servicio', () => {
     ]);
     expect(ficha.materialesHabituales).toEqual(['Pintura acrílica']);
     expect(ficha.cotizable).toBe(true);
+    // RF-06: solo id y nombre; las cantidades, unidades y precios «colados» no se copian.
+    expect(ficha.materialesCotizables).toEqual([{ id: 'mat-1', nombre: 'Pintura acrílica' }]);
+    expect(JSON.stringify(ficha)).not.toContain('9.99');
     expect(rutasDeClaves({ servicio: ficha }).sort()).toEqual(CLAVES_FICHA);
     // Las horas de la receta solo sirven para calcular «cotizable»: nunca se publican.
     expect(JSON.stringify(ficha)).not.toContain('4.50');
     for (const prohibida of CLAVES_PROHIBIDAS) {
       expect(nombresDeClaves(ficha)).not.toContain(prohibida);
     }
+  });
+
+  it('RF-06: un servicio no cotizable publica materialesCotizables vacía', async () => {
+    const sinHoras = { ...FICHA, horasManoObraReferencia: '0.00' };
+    const ficha = await crearCatalogoService(
+      repositorioFalso(sinHoras).repositorio,
+      almacenamiento,
+    ).obtenerFicha(ID);
+    expect(ficha.cotizable).toBe(false);
+    expect(ficha.materialesCotizables).toEqual([]);
+    expect(ficha.materialesHabituales).toEqual(['Pintura acrílica']);
   });
 
   it('RF-05: un servicio no visible es un 404 con un mensaje que no revela nada', async () => {

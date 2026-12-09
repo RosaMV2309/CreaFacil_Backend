@@ -75,6 +75,10 @@ export const CLAVES_FICHA = [
   'servicio.dimensionesOrientativas',
   'servicio.observaciones',
   'servicio.materialesHabituales',
+  // Fase 3 · 3.4a: solo id y nombre (sin cantidades, unidades ni precios).
+  'servicio.materialesCotizables',
+  'servicio.materialesCotizables[].id',
+  'servicio.materialesCotizables[].nombre',
   'servicio.fotos',
   'servicio.fotos[].url',
   'servicio.precioReferencial',
