@@ -171,12 +171,28 @@ calculadas con la configuración de precios vigente (5.00 por hora; factores 1.0
 
 Mano de obra = horas por unidad × cantidad × costo por hora. Total = (materiales + mano de obra) × factor.
 
+### Ejemplo de RN-02: el precio de una cotización no cambia
+
+Después de crear estas cotizaciones se ajustaron las horas de las recetas, porque el precio «Desde» de
+cada servicio ya incluye mano de obra y materiales y el estimado con complejidad BAJA debe quedar cerca
+de él. Las cotizaciones de «Piñata de números» (29.60) y «Manualidades en Foami» (109.75) se calcularon
+con las horas **anteriores** (2 h y 0,75 h) y **no cambian**: guardan la versión de precios, las horas y
+los precios unitarios usados al cotizar (RN-02). Con las horas nuevas saldrían 20.60 y 84.75.
+
+Recetas actuales y estimado con complejidad BAJA y 1 unidad:
+
+| Servicio                           | Horas | Materiales | Mano de obra | Estimado | «Desde» |
+| ---------------------------------- | ----- | ---------- | ------------ | -------- | ------- |
+| Piñata personalizada de cumpleaños | 2     | 5.90       | 10.00        | 15.90    | 15.00   |
+| Piñata de números                  | 1.1   | 4.80       | 5.50         | 10.30    | 10.00   |
+| Manualidades en Foami              | 0.5   | 0.65       | 2.50         | 3.15     | 3.00    |
+
 > Las recetas usadas son **provisionales de prueba** (no son de la dueña del negocio) y deben confirmarse
 > con ella. Para dejarlas vacías otra vez:
 > `node C:\Users\USUARIO\AppData\Local\Temp\opencode\demo\revertir-recetas.mjs`
 
-El cálculo redondea cada material a centavos antes de sumar. Por eso «Manualidades en Foami» con
-complejidad BAJA y 1 unidad da 4.40 y no 4.39.
+El cálculo redondea cada material a centavos antes de sumar. Por eso los materiales de «Manualidades en
+Foami» suman 0.65 y no 0.64.
 
 La cotización que se crea **en vivo** durante la demo es del cliente «[newman] Cliente Demo» y se borra
 con `npm run db:limpiar-pruebas`. Esa limpieza **no toca** estas 3 cotizaciones ni ningún dato real.
