@@ -4113,6 +4113,1303 @@
       ]
     },
     {
+      "name": "Cotizaciones",
+      "description": "RF-06, RF-07, RF-09, RF-11, RN-01, RN-02, RN-05. Flujo completo sobre datos [newman] (servicio con receta propia, material y clientes de prueba). No cambia la configuración de precios; `npm run db:limpiar-pruebas` borra las cotizaciones de los clientes de prueba y el catálogo [newman].",
+      "item": [
+        {
+          "name": "Preparar: crear una categoría para cotizar (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Prefijo «[newman] »: `npm run db:limpiar-pruebas` borra estos datos al final.",
+                  "const marca = pm.collectionVariables.get('marcaCatalogo') || Date.now().toString();",
+                  "pm.collectionVariables.set('nombreCategoriaCotiz', '[newman] Cotizaciones ' + marca);",
+                  "pm.collectionVariables.set('nombreMaterialCotiz', '[newman] Cartulina cotización ' + marca);",
+                  "pm.collectionVariables.set('nombreServicioCotiz', '[newman] Piñata cotizable ' + marca);",
+                  "pm.collectionVariables.set('nombreServicioWhatsapp', '[newman] Mural por WhatsApp ' + marca);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idCategoriaCotiz', pm.response.json().categoria.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/categorias",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "categorias"]
+            },
+            "description": "Categoría [newman] activa. Guarda `idCategoriaCotiz`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreCategoriaCotiz}}\",\n  \"orden\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: crear un material para cotizar (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idMaterialCotiz', pm.response.json().material.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/materiales",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "materiales"]
+            },
+            "description": "Material [newman] a 0.75. Guarda `idMaterialCotiz`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreMaterialCotiz}}\",\n  \"unidad\": \"pliego\",\n  \"precioUnitario\": \"0.75\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: servicio con receta completa (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const servicio = pm.response.json().servicio;",
+                  "pm.test('es cotizable', function () { pm.expect(servicio.cotizable).to.be.true; });",
+                  "pm.collectionVariables.set('idServicioCotiz', servicio.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/servicios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "servicios"]
+            },
+            "description": "Receta: 4 h de mano de obra y 2.50 pliegos por unidad. Guarda `idServicioCotiz`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"categoriaId\": \"{{idCategoriaCotiz}}\",\n  \"nombre\": \"{{nombreServicioCotiz}}\",\n  \"horasManoObraReferencia\": 4,\n  \"materiales\": [\n    { \"materialId\": \"{{idMaterialCotiz}}\", \"cantidadReferencial\": 2.5 }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: servicio sin receta (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const servicio = pm.response.json().servicio;",
+                  "pm.test('no es cotizable', function () { pm.expect(servicio.cotizable).to.be.false; });",
+                  "pm.collectionVariables.set('idServicioWhatsapp', servicio.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/servicios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "servicios"]
+            },
+            "description": "Servicio [newman] sin horas ni materiales. Guarda `idServicioWhatsapp`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"categoriaId\": \"{{idCategoriaCotiz}}\",\n  \"nombre\": \"{{nombreServicioWhatsapp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: leer la tarifa vigente y calcular el valor esperado (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const vigente = pm.response.json().vigente;",
+                  "pm.collectionVariables.set('idConfiguracionCotiz', vigente.id);",
+                  "// Misma fórmula que el servidor, en centésimas enteras y redondeo half-up (sin float).",
+                  "const cent = (t) => Math.round(Number(t) * 100);",
+                  "const red = (a, b) => Math.floor((a * b + 50) / 100);",
+                  "const materiales = red(250 * 2, 75); // 2.50 × 2 × 0.75",
+                  "const manoObra = red(400 * 2, cent(vigente.costoManoObraHora)); // 4 h × 2 × tarifa",
+                  "const total = red(materiales + manoObra, cent(vigente.factores.MEDIA));",
+                  "const texto = (n) => Math.floor(n / 100) + '.' + String(n % 100).padStart(2, '0');",
+                  "pm.collectionVariables.set('valorEsperadoCotiz', texto(total));",
+                  "pm.collectionVariables.set('manoObraEsperadaCotiz', texto(manoObra));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-precios",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-precios"]
+            },
+            "description": "Guarda la versión vigente y el valor que debe devolver el cálculo (no cambia la configuración)."
+          },
+          "response": []
+        },
+        {
+          "name": "Calcular sin sesión (200, solo el estimado)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('devuelve { valorEstimado, esEstimada: true } con la fórmula (RF-07, RN-01)', function () {",
+                  "    pm.expect(pm.response.json()).to.eql({",
+                  "        valorEstimado: pm.collectionVariables.get('valorEsperadoCotiz'),",
+                  "        esEstimada: true,",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/calcular",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "calcular"]
+            },
+            "description": "POST /cotizaciones/calcular es PÚBLICO (con límite de peticiones por IP) y no guarda nada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"MEDIA\",\n  \"cantidad\": 2,\n  \"anchoCm\": 60,\n  \"altoCm\": \"40.5\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Calcular un servicio sin receta (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "pm.test('código NO_COTIZABLE', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('NO_COTIZABLE');",
+                  "});",
+                  "pm.test('mensaje «Este servicio se cotiza por WhatsApp.»', function () {",
+                  "    pm.expect(pm.response.json().error.mensaje).to.eql('Este servicio se cotiza por WhatsApp.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/calcular",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "calcular"]
+            },
+            "description": "Servicio sin receta completa → 422 NO_COTIZABLE.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioWhatsapp}}\",\n  \"complejidad\": \"MEDIA\",\n  \"cantidad\": 2,\n  \"anchoCm\": 60,\n  \"altoCm\": \"40.5\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Calcular con datos inválidos (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('código VALIDACION', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('VALIDACION');",
+                  "});",
+                  "pm.test('detalles en complejidad y cantidad', function () {",
+                  "    const campos = pm.response.json().error.detalles.map((d) => d.campo);",
+                  "    pm.expect(campos).to.include.members(['complejidad', 'cantidad']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/calcular",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "calcular"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"EXTREMA\",\n  \"cantidad\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guardar sin sesión (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('código NO_AUTENTICADO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('NO_AUTENTICADO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"MEDIA\",\n  \"cantidad\": 2,\n  \"anchoCm\": 60,\n  \"altoCm\": \"40.5\",\n  \"detallesDiseno\": \"Piñata de unicornio con arcoíris y nombre\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guardar como cliente (201, PENDIENTE y estimada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const c = pm.response.json();",
+                  "pm.collectionVariables.set('idCotizacion', c.id);",
+                  "pm.test('PENDIENTE, esEstimada true y el mismo valor que el cálculo', function () {",
+                  "    pm.expect(c.estado).to.eql('PENDIENTE');",
+                  "    pm.expect(c.esEstimada).to.be.true;",
+                  "    pm.expect(c.valorEstimado).to.eql(pm.collectionVariables.get('valorEsperadoCotiz'));",
+                  "    pm.expect([c.anchoCm, c.altoCm]).to.eql(['60.00', '40.50']);",
+                  "});",
+                  "pm.test('vista del cliente: solo el estimado, SIN desglose (lista exacta de claves)', function () {",
+                  "    pm.expect(Object.keys(pm.response.json()).sort()).to.eql([\"altoCm\",\"anchoCm\",\"cantidad\",\"complejidad\",\"creadaEn\",\"detallesDiseno\",\"enviadaEn\",\"esEstimada\",\"estado\",\"id\",\"observacionesAdmin\",\"precioFinal\",\"respondidaEn\",\"servicio\",\"valorEstimado\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "description": "RF-06/RF-09: guarda la cotización con el desglose y la versión de precios (RN-02).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"MEDIA\",\n  \"cantidad\": 2,\n  \"anchoCm\": 60,\n  \"altoCm\": \"40.5\",\n  \"detallesDiseno\": \"Piñata de unicornio con arcoíris y nombre\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guardar con la administradora (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('código PROHIBIDO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('PROHIBIDO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"MEDIA\",\n  \"cantidad\": 2,\n  \"anchoCm\": 60,\n  \"altoCm\": \"40.5\",\n  \"detallesDiseno\": \"Piñata de unicornio con arcoíris y nombre\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: registrar otro cliente (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('emailOtroCliente', `otro+${Date.now()}@newman.creafacil.test`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('tokenOtroCliente', pm.response.json().token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/registro",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "registro"]
+            },
+            "description": "Cliente del dominio reservado @newman.creafacil.test (lo borra la limpieza).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Otro cliente Postman\",\n  \"email\": \"{{emailOtroCliente}}\",\n  \"password\": \"Clave-Postman-2026\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver una cotización ajena (404, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('código NO_ENCONTRADO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('NO_ENCONTRADO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtroCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Listar mis cotizaciones (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('{ datos, paginacion } con la cotización del cliente', function () {",
+                  "    pm.expect(cuerpo.datos.map((c) => c.id)).to.include(pm.collectionVariables.get('idCotizacion'));",
+                  "    pm.expect(cuerpo.paginacion.total).to.eql(cuerpo.datos.length);",
+                  "    pm.expect(cuerpo.datos[0]).to.not.have.property('desglose');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones?pagina=1&porPagina=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"],
+              "query": [
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Aceptar una cotización pendiente (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('código CONFLICTO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('CONFLICTO');",
+                  "});",
+                  "pm.test('explica el estado', function () {",
+                  "    pm.expect(pm.response.json().error.mensaje).to.eql('Solo se puede aceptar una cotización enviada. Esta cotización está pendiente.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion}}", "aceptar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: listar las pendientes (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('aparece la cotización con su estado (RF-09)', function () {",
+                  "    const c = pm.response.json().datos.find((x) => x.id === pm.collectionVariables.get('idCotizacion'));",
+                  "    pm.expect(c).to.be.an('object');",
+                  "    pm.expect(c.estado).to.eql('PENDIENTE');",
+                  "    pm.expect(c.cliente.email).to.eql(pm.collectionVariables.get('emailCliente'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones?estado=PENDIENTE&pagina=1&porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones"],
+              "query": [
+                {
+                  "key": "estado",
+                  "value": "PENDIENTE"
+                },
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: ver el desglose (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const d = pm.response.json().desglose;",
+                  "pm.test('desglose con precio copiado, horas, tarifa, factor y versión (RN-02)', function () {",
+                  "    pm.expect(d.materiales).to.have.lengthOf(1);",
+                  "    pm.expect(d.materiales[0]).to.include({ cantidad: '5.00', precioUnitario: '0.75', subtotal: '3.75' });",
+                  "    pm.expect(d.subtotalMateriales).to.eql('3.75');",
+                  "    pm.expect(d.horasManoObra).to.eql('4.00');",
+                  "    pm.expect(d.costoManoObra).to.eql(pm.collectionVariables.get('manoObraEsperadaCotiz'));",
+                  "    pm.expect(d.valorEstimado).to.eql(pm.collectionVariables.get('valorEsperadoCotiz'));",
+                  "    pm.expect(d.configuracionPrecios.id).to.eql(pm.collectionVariables.get('idConfiguracionCotiz'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacion}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacion}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel con el token del cliente (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('código PROHIBIDO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('PROHIBIDO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: enviar con precio final (200, deja de ser estimada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const c = pm.response.json();",
+                  "pm.test('ENVIADA con precio final y esEstimada false (RN-01)', function () {",
+                  "    pm.expect(c.estado).to.eql('ENVIADA');",
+                  "    pm.expect(c.precioFinal).to.eql('75.00');",
+                  "    pm.expect(c.esEstimada).to.be.false;",
+                  "    pm.expect(c.enviadaEn).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacion}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacion}}", "enviar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": 75,\n  \"observacionesAdmin\": \"Incluye la entrega en Portoviejo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: enviar otra vez (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('código CONFLICTO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('CONFLICTO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacion}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacion}}", "enviar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "El cliente ve la cotización enviada (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('ENVIADA con el precio final y las observaciones', function () {",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(c.estado).to.eql('ENVIADA');",
+                  "    pm.expect(c.precioFinal).to.eql('75.00');",
+                  "    pm.expect(c.observacionesAdmin).to.eql('Incluye la entrega en Portoviejo');",
+                  "});",
+                  "pm.test('vista del cliente: solo el estimado, SIN desglose (lista exacta de claves)', function () {",
+                  "    pm.expect(Object.keys(pm.response.json()).sort()).to.eql([\"altoCm\",\"anchoCm\",\"cantidad\",\"complejidad\",\"creadaEn\",\"detallesDiseno\",\"enviadaEn\",\"esEstimada\",\"estado\",\"id\",\"observacionesAdmin\",\"precioFinal\",\"respondidaEn\",\"servicio\",\"valorEstimado\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Aceptar una cotización ajena (404, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('código NO_ENCONTRADO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('NO_ENCONTRADO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtroCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion}}", "aceptar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Aceptar la cotización enviada (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('ACEPTADA con fecha de respuesta', function () {",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(c.estado).to.eql('ACEPTADA');",
+                  "    pm.expect(c.respondidaEn).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion}}", "aceptar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rechazar una cotización ya aceptada (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('código CONFLICTO', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('CONFLICTO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion}}/rechazar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion}}", "rechazar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Guardar una segunda cotización (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idCotizacion2', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"MEDIA\",\n  \"cantidad\": 2,\n  \"anchoCm\": 60,\n  \"altoCm\": \"40.5\",\n  \"detallesDiseno\": \"Piñata de unicornio con arcoíris y nombre\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: enviar sin precio final (200, sigue estimada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('ENVIADA, esEstimada true y sin precio final (RN-01)', function () {",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(c.estado).to.eql('ENVIADA');",
+                  "    pm.expect(c.esEstimada).to.be.true;",
+                  "    pm.expect(c.precioFinal).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacion2}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacion2}}", "enviar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rechazar la segunda cotización (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('RECHAZADA', function () { pm.expect(pm.response.json().estado).to.eql('RECHAZADA'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacion2}}/rechazar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacion2}}", "rechazar"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Errores",
       "description": "Contrato de errores de la API: siempre JSON con `{ error: { codigo, mensaje, detalles? } }` y el código HTTP correcto (RNF-02). Los 401 de autenticación están en la carpeta Autenticación; los 403 por rol llegarán en la subfase 1.2 (RF-02).",
       "item": [
@@ -4467,6 +5764,66 @@
       "key": "configuracionReformateada",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "nombreCategoriaCotiz",
+      "value": ""
+    },
+    {
+      "key": "idCategoriaCotiz",
+      "value": ""
+    },
+    {
+      "key": "nombreMaterialCotiz",
+      "value": ""
+    },
+    {
+      "key": "idMaterialCotiz",
+      "value": ""
+    },
+    {
+      "key": "nombreServicioCotiz",
+      "value": ""
+    },
+    {
+      "key": "idServicioCotiz",
+      "value": ""
+    },
+    {
+      "key": "nombreServicioWhatsapp",
+      "value": ""
+    },
+    {
+      "key": "idServicioWhatsapp",
+      "value": ""
+    },
+    {
+      "key": "idConfiguracionCotiz",
+      "value": ""
+    },
+    {
+      "key": "valorEsperadoCotiz",
+      "value": ""
+    },
+    {
+      "key": "manoObraEsperadaCotiz",
+      "value": ""
+    },
+    {
+      "key": "idCotizacion",
+      "value": ""
+    },
+    {
+      "key": "idCotizacion2",
+      "value": ""
+    },
+    {
+      "key": "emailOtroCliente",
+      "value": ""
+    },
+    {
+      "key": "tokenOtroCliente",
+      "value": ""
     }
   ]
 }

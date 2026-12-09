@@ -30,6 +30,48 @@ export function mensajeDemasiadosIntentos(minutos: number): string {
   return `Demasiados intentos de inicio de sesión. Inténtalo de nuevo en ${minutos} ${unidad}.`;
 }
 
+export function mensajeDemasiadosCalculos(minutos: number): string {
+  const unidad = minutos === 1 ? 'minuto' : 'minutos';
+  return `Has calculado muchas cotizaciones seguidas. Inténtalo de nuevo en ${minutos} ${unidad}.`;
+}
+
+export interface OpcionesLimiteCalculo {
+  /** Peticiones permitidas por IP en cada ventana; `0` desactiva el límite. */
+  readonly maxPeticiones: number;
+  readonly ventanaMinutos: number;
+}
+
+/**
+ * Límite de peticiones del cálculo PÚBLICO de cotizaciones por IP (decisión de la Fase 3).
+ * Cuentan TODAS las peticiones (es una ruta sin sesión que consulta la BD). Con `maxPeticiones = 0`
+ * no se limita nada (útil en pruebas). Responde 429 `DEMASIADOS_INTENTOS` en español.
+ */
+export function crearLimitadorCalculo({
+  maxPeticiones,
+  ventanaMinutos,
+}: OpcionesLimiteCalculo): RequestHandler {
+  if (maxPeticiones === 0) {
+    return (_req, _res, next) => {
+      next();
+    };
+  }
+  return rateLimit({
+    windowMs: ventanaMinutos * 60_000,
+    limit: maxPeticiones,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    identifier: 'calculo-cotizacion',
+    handler: (peticion, _res, next) => {
+      const req = peticion as AugmentedRequest;
+      next(
+        AppError.demasiadosIntentos(
+          mensajeDemasiadosCalculos(minutosRestantes(req.rateLimit?.resetTime)),
+        ),
+      );
+    },
+  });
+}
+
 export function crearLimitadorLogin({
   maxIntentos,
   ventanaMinutos,

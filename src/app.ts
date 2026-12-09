@@ -28,6 +28,11 @@ export interface DependenciasApp {
    */
   limitadorLogin?: RequestHandler;
   /**
+   * Límite del cálculo público de cotizaciones. Si no se inyecta, se construye con
+   * `COTIZACION_CALCULO_MAX` y `COTIZACION_CALCULO_VENTANA_MINUTOS`.
+   */
+  limitadorCalculo?: RequestHandler;
+  /**
    * Almacenamiento de las fotos del catálogo (interfaz intercambiable, RF-04). Si no se inyecta, se
    * elige con ALMACENAMIENTO_FOTOS (disco local por defecto o Cloudinary; ver `seleccion.ts`).
    */
