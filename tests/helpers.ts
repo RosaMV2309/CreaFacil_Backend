@@ -43,7 +43,12 @@ export function crearAlmacenamientoMemoria(
   const archivos = new Map<string, Buffer>();
   return {
     archivos,
-    guardar: ({ clave, contenido }) => {
+    guardar: ({ clave, contenido, visibilidad }) => {
+      // Privados como en disco: referencia `privado:<clave>` y sin URL pública.
+      if (visibilidad === 'privada') {
+        archivos.set(`privado:${clave}`, contenido);
+        return Promise.resolve({ clave: `privado:${clave}`, url: null });
+      }
       archivos.set(clave, contenido);
       return Promise.resolve({ clave, url: `${urlBase}/${clave}` });
     },
@@ -51,7 +56,13 @@ export function crearAlmacenamientoMemoria(
       archivos.delete(clave);
       return Promise.resolve();
     },
-    urlPublica: (clave) => `${urlBase}/${clave}`,
+    urlPublica: (clave) => (clave.startsWith('privado:') ? null : `${urlBase}/${clave}`),
+    accesoPrivado: (clave) => {
+      const contenido = archivos.get(clave);
+      return contenido && clave.startsWith('privado:')
+        ? Promise.resolve({ tipo: 'contenido' as const, contenido })
+        : Promise.reject(new Error('El archivo privado no existe.'));
+    },
   };
 }
 
