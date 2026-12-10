@@ -146,6 +146,8 @@ Decisiones clave:
 | `CLOUDINARY_CARPETA`                 | No               | Carpeta de Cloudinary (por defecto `creafacil/servicios`)                                                           |
 | `CLOUDINARY_URL_FIRMADA_SEGUNDOS`    | No               | Caducidad de las URL firmadas de archivos privados, 30 a 3600 (por defecto `300`)                                   |
 | `PRIVADOS_DIR`                       | No               | Carpeta local de archivos privados, nunca servida (por defecto `privados`, ignorada por Git)                        |
+| `SOLICITUD_MIN_DIAS`                 | No               | Días mínimos de antelación de la fecha deseada, 1 a 365 (por defecto `1` = desde mañana)                            |
+| `SOLICITUD_MAX_IMAGENES`             | No               | Imágenes de referencia por solicitud, 1 a 10 (por defecto `5`)                                                      |
 | `ADMIN_EMAIL`                        | Seed             | Correo de la administradora inicial                                                                                 |
 | `ADMIN_PASSWORD`                     | Seed             | Contraseña inicial (8 a 72 caracteres; se guarda como hash)                                                         |
 | `ADMIN_NOMBRE`                       | No               | Nombre de la administradora (por defecto `Administradora`)                                                          |
@@ -181,40 +183,47 @@ Las pruebas de integración leen `DATABASE_URL_TEST` de `.env.test` (ignorado po
 
 ## Endpoints
 
-| Método | Ruta                                    | Autenticación      | Descripción                                                 |
-| ------ | --------------------------------------- | ------------------ | ----------------------------------------------------------- |
-| GET    | `/api/v1`                               | No                 | Nombre y versión de la API                                  |
-| GET    | `/api/v1/health`                        | No                 | Estado de la API y de PostgreSQL                            |
-| POST   | `/api/v1/auth/registro`                 | No                 | Registro de clientes (RF-01)                                |
-| POST   | `/api/v1/auth/login`                    | No                 | Inicio de sesión (clientes y ADMIN)                         |
-| GET    | `/api/v1/auth/perfil`                   | Bearer             | Datos de la persona autenticada (RF-01)                     |
-| PATCH  | `/api/v1/auth/perfil`                   | Bearer             | Editar el propio nombre y teléfono (RF-01)                  |
-| GET    | `/api/v1/admin/clientes`                | Bearer + ADMIN     | Listado paginado de clientes (RF-02)                        |
-| GET    | `/api/v1/admin/categorias`              | Bearer + ADMIN     | Categorías con recuento de servicios (RF-22)                |
-| POST   | `/api/v1/admin/categorias`              | Bearer + ADMIN     | Crear una categoría (RF-22)                                 |
-| GET    | `/api/v1/admin/categorias/:id`          | Bearer + ADMIN     | Una categoría (RF-22)                                       |
-| PATCH  | `/api/v1/admin/categorias/:id`          | Bearer + ADMIN     | Editar, activar o desactivar (RF-22, RF-05)                 |
-| GET    | `/api/v1/admin/materiales`              | Bearer + ADMIN     | Materiales paginados (RF-22, RF-08)                         |
-| POST   | `/api/v1/admin/materiales`              | Bearer + ADMIN     | Crear un material con su precio (RF-08)                     |
-| GET    | `/api/v1/admin/materiales/:id`          | Bearer + ADMIN     | Un material (RF-22)                                         |
-| PATCH  | `/api/v1/admin/materiales/:id`          | Bearer + ADMIN     | Editar precio, unidad, activar o desactivar                 |
-| GET    | `/api/v1/admin/servicios`               | Bearer + ADMIN     | Servicios paginados con `cotizable` (RF-22)                 |
-| POST   | `/api/v1/admin/servicios`               | Bearer + ADMIN     | Crear un servicio con su receta (RF-08)                     |
-| GET    | `/api/v1/admin/servicios/:id`           | Bearer + ADMIN     | Ficha con horas y cantidades (RF-04, RF-08)                 |
-| PATCH  | `/api/v1/admin/servicios/:id`           | Bearer + ADMIN     | Editar, receta, activar o desactivar                        |
-| GET    | `/api/v1/admin/configuracion-precios`   | Bearer + ADMIN     | Tarifa y factores vigentes e historial (RF-08)              |
-| POST   | `/api/v1/admin/configuracion-precios`   | Bearer + ADMIN     | Nueva versión de la configuración (RF-08)                   |
-| GET    | `/api/v1/catalogo`                      | No                 | Catálogo público por categorías (RF-03)                     |
-| POST   | `/api/v1/cotizaciones/calcular`         | No (límite por IP) | Valor estimado sin guardar (RF-07)                          |
-| POST   | `/api/v1/cotizaciones`                  | Bearer + CLIENTE   | Guardar una cotización PENDIENTE (RF-06, RF-09)             |
-| GET    | `/api/v1/cotizaciones`                  | Bearer + CLIENTE   | Mis cotizaciones, paginadas (RN-05)                         |
-| GET    | `/api/v1/cotizaciones/:id`              | Bearer + CLIENTE   | Una cotización mía (ajena → 404)                            |
-| PATCH  | `/api/v1/cotizaciones/:id/aceptar`      | Bearer + CLIENTE   | Aceptar una ENVIADA (RF-11)                                 |
-| PATCH  | `/api/v1/cotizaciones/:id/rechazar`     | Bearer + CLIENTE   | Rechazar una ENVIADA (RF-11)                                |
-| GET    | `/api/v1/admin/cotizaciones`            | Bearer + ADMIN     | Cotizaciones con su estado, filtro `estado` (RF-09)         |
-| GET    | `/api/v1/admin/cotizaciones/:id`        | Bearer + ADMIN     | Detalle con desglose completo (RF-07, RN-02)                |
-| PATCH  | `/api/v1/admin/cotizaciones/:id/enviar` | Bearer + ADMIN     | Enviar al cliente, con precio final opcional (RF-11, RN-01) |
-| GET    | `/api/v1/catalogo/servicios/:id`        | No                 | Ficha pública de un servicio (RF-04)                        |
+| Método | Ruta                                      | Autenticación      | Descripción                                                 |
+| ------ | ----------------------------------------- | ------------------ | ----------------------------------------------------------- |
+| GET    | `/api/v1`                                 | No                 | Nombre y versión de la API                                  |
+| GET    | `/api/v1/health`                          | No                 | Estado de la API y de PostgreSQL                            |
+| POST   | `/api/v1/auth/registro`                   | No                 | Registro de clientes (RF-01)                                |
+| POST   | `/api/v1/auth/login`                      | No                 | Inicio de sesión (clientes y ADMIN)                         |
+| GET    | `/api/v1/auth/perfil`                     | Bearer             | Datos de la persona autenticada (RF-01)                     |
+| PATCH  | `/api/v1/auth/perfil`                     | Bearer             | Editar el propio nombre y teléfono (RF-01)                  |
+| GET    | `/api/v1/admin/clientes`                  | Bearer + ADMIN     | Listado paginado de clientes (RF-02)                        |
+| GET    | `/api/v1/admin/categorias`                | Bearer + ADMIN     | Categorías con recuento de servicios (RF-22)                |
+| POST   | `/api/v1/admin/categorias`                | Bearer + ADMIN     | Crear una categoría (RF-22)                                 |
+| GET    | `/api/v1/admin/categorias/:id`            | Bearer + ADMIN     | Una categoría (RF-22)                                       |
+| PATCH  | `/api/v1/admin/categorias/:id`            | Bearer + ADMIN     | Editar, activar o desactivar (RF-22, RF-05)                 |
+| GET    | `/api/v1/admin/materiales`                | Bearer + ADMIN     | Materiales paginados (RF-22, RF-08)                         |
+| POST   | `/api/v1/admin/materiales`                | Bearer + ADMIN     | Crear un material con su precio (RF-08)                     |
+| GET    | `/api/v1/admin/materiales/:id`            | Bearer + ADMIN     | Un material (RF-22)                                         |
+| PATCH  | `/api/v1/admin/materiales/:id`            | Bearer + ADMIN     | Editar precio, unidad, activar o desactivar                 |
+| GET    | `/api/v1/admin/servicios`                 | Bearer + ADMIN     | Servicios paginados con `cotizable` (RF-22)                 |
+| POST   | `/api/v1/admin/servicios`                 | Bearer + ADMIN     | Crear un servicio con su receta (RF-08)                     |
+| GET    | `/api/v1/admin/servicios/:id`             | Bearer + ADMIN     | Ficha con horas y cantidades (RF-04, RF-08)                 |
+| PATCH  | `/api/v1/admin/servicios/:id`             | Bearer + ADMIN     | Editar, receta, activar o desactivar                        |
+| GET    | `/api/v1/admin/configuracion-precios`     | Bearer + ADMIN     | Tarifa y factores vigentes e historial (RF-08)              |
+| POST   | `/api/v1/admin/configuracion-precios`     | Bearer + ADMIN     | Nueva versión de la configuración (RF-08)                   |
+| GET    | `/api/v1/catalogo`                        | No                 | Catálogo público por categorías (RF-03)                     |
+| POST   | `/api/v1/cotizaciones/calcular`           | No (límite por IP) | Valor estimado sin guardar (RF-07)                          |
+| POST   | `/api/v1/cotizaciones`                    | Bearer + CLIENTE   | Guardar una cotización PENDIENTE (RF-06, RF-09)             |
+| GET    | `/api/v1/cotizaciones`                    | Bearer + CLIENTE   | Mis cotizaciones, paginadas (RN-05)                         |
+| GET    | `/api/v1/cotizaciones/:id`                | Bearer + CLIENTE   | Una cotización mía (ajena → 404)                            |
+| PATCH  | `/api/v1/cotizaciones/:id/aceptar`        | Bearer + CLIENTE   | Aceptar una ENVIADA (RF-11)                                 |
+| PATCH  | `/api/v1/cotizaciones/:id/rechazar`       | Bearer + CLIENTE   | Rechazar una ENVIADA (RF-11)                                |
+| GET    | `/api/v1/admin/cotizaciones`              | Bearer + ADMIN     | Cotizaciones con su estado, filtro `estado` (RF-09)         |
+| GET    | `/api/v1/admin/cotizaciones/:id`          | Bearer + ADMIN     | Detalle con desglose completo (RF-07, RN-02)                |
+| PATCH  | `/api/v1/admin/cotizaciones/:id/enviar`   | Bearer + ADMIN     | Enviar al cliente, con precio final opcional (RF-11, RN-01) |
+| GET    | `/api/v1/catalogo/servicios/:id`          | No                 | Ficha pública de un servicio (RF-04)                        |
+| POST   | `/api/v1/solicitudes`                     | Bearer + CLIENTE   | Enviar una solicitud con fecha deseada e imágenes (RF-10)   |
+| GET    | `/api/v1/solicitudes`                     | Bearer + CLIENTE   | Mis solicitudes, paginadas (RF-14, RN-05)                   |
+| GET    | `/api/v1/solicitudes/:id`                 | Bearer + CLIENTE   | Una solicitud mía con enlaces temporales (ajena → 404)      |
+| GET    | `/api/v1/admin/solicitudes`               | Bearer + ADMIN     | Todas las solicitudes con su estado (RF-21)                 |
+| GET    | `/api/v1/admin/solicitudes/:id`           | Bearer + ADMIN     | Detalle con cotización, desglose e imágenes (RF-21)         |
+| PATCH  | `/api/v1/admin/solicitudes/:id/responder` | Bearer + ADMIN     | Responder con precio una solicitud sin cotización (RF-11)   |
+| GET    | `/api/v1/archivos/solicitudes/:imagenId`  | Firma temporal     | Imagen privada en disco (enlace firmado que caduca)         |
 
 `GET /api/v1/health` comprueba la base de datos con `SELECT 1` (rutas → controlador → servicio →
 repositorio). Si responde, devuelve **200**:
@@ -1138,8 +1147,129 @@ Listados: `?pagina=&porPagina=&estado=PENDIENTE|ENVIADA|ACEPTADA|RECHAZADA` → 
 
 ### Pendiente (fuera del alcance de la 3.2)
 
-PDF de la cotización, notificaciones FCM (RF-20), conversión a pedido (RF-12, Fase 4), solicitudes con imágenes (RF-10),
-pagos y las pantallas Flutter (3.3b panel, 3.4a/3.4b app).
+PDF de la cotización, notificaciones FCM (RF-20), conversión a pedido (RF-12, Fase 4), pagos y las pantallas Flutter (3.3b panel, 3.4a/3.4b app).
+
+## Solicitudes (RF-10, RF-11, RF-14, RF-21, RN-01, RN-05)
+
+Fase 4 · 4.1. El cliente envía una **solicitud** con la descripción del trabajo, la **fecha deseada** y, si quiere,
+**imágenes de referencia** privadas. Queda PENDIENTE y visible para la administradora en su panel (RF-21).
+
+**Base de datos: sin migración.** Se usan las tablas `solicitudes` e `imagenes_solicitud` de la migración inicial.
+La columna `imagenes_solicitud.url` guarda la **referencia privada** del almacenamiento
+(`privado:<uuid>.jpg` en disco o `cloudinary-privado:<carpeta>/<uuid>.jpg`), nunca una URL pública.
+
+### `POST /api/v1/solicitudes` (CLIENTE)
+
+`multipart/form-data` (con imágenes) o JSON (sin imágenes). En multipart todos los campos van como texto.
+
+| Campo                                                         | Regla                                                                                                                                            |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `servicioId`                                                  | UUID de un servicio activo de una categoría activa (si no, 404)                                                                                  |
+| `descripcion`                                                 | Texto de 10 a 2000 caracteres                                                                                                                    |
+| `fechaDeseada`                                                | `AAAA-MM-DD`, como mínimo hoy + `SOLICITUD_MIN_DIAS` (mañana por defecto, hora de Ecuador) y como máximo 2 años                                  |
+| `complejidad`, `cantidad`, `anchoCm`, `altoCm`, `materialIds` | Opcionales: datos de la cotización (mismas reglas que `POST /cotizaciones`); `cantidad` por defecto 1; sin `complejidad` no se admiten los demás |
+| `imagenes` (archivos)                                         | Hasta `SOLICITUD_MAX_IMAGENES` (5), cada una hasta `FOTO_MAX_MB`; JPG, PNG o WebP por su contenido                                               |
+
+- **Servicio cotizable + `complejidad`** → en UNA transacción se crean la cotización estimada (PENDIENTE, `esEstimada: true`,
+  desglose y versión de precios copiados, RN-02) y la solicitud enlazada. `detallesDiseno` de la cotización = `descripcion`.
+- **Servicio no cotizable** («se cotiza por WhatsApp») → solo la solicitud; si se envía `complejidad` → 422 `NO_COTIZABLE`.
+- **Imágenes**: mismo procesado que las fotos del catálogo (≤ 1280 px, ~500 KB, sin EXIF ni GPS) y se guardan como
+  archivos **PRIVADOS** (disco en `PRIVADOS_DIR` o Cloudinary `authenticated`).
+- **Atomicidad**: 1.º se validan y procesan todas las imágenes, 2.º se guardan (si una falla se borran las ya guardadas) y
+  3.º la BD (si falla se borran los archivos). Nunca queda nada a medias.
+- `POST /api/v1/cotizaciones` sigue igual (compatibilidad con la app actual).
+
+Respuesta **201** (vista del cliente):
+
+```json
+{
+  "id": "…",
+  "servicio": { "id": "…", "nombre": "Piñata de números" },
+  "descripcion": "Piñata de unicornio con arcoíris",
+  "fechaDeseada": "2027-01-15",
+  "estado": "PENDIENTE",
+  "totalImagenes": 1,
+  "origenCotizacion": "CALCULADA",
+  "creadaEn": "2026-12-10T17:00:00.000Z",
+  "actualizadaEn": "2026-12-10T17:00:00.000Z",
+  "cotizacion": {
+    "id": "…",
+    "estado": "PENDIENTE",
+    "esEstimada": true,
+    "valorEstimado": "38.63",
+    "…": "vista cliente de /cotizaciones, sin desglose"
+  },
+  "imagenes": [
+    {
+      "id": "…",
+      "orden": 0,
+      "url": "http://localhost:3000/api/v1/archivos/solicitudes/<id>?caduca=…&firma=…",
+      "caducaEn": "…"
+    }
+  ]
+}
+```
+
+`origenCotizacion`: `CALCULADA` (estimada por la app), `MANUAL` (precio puesto por la administradora) o `null` (sin cotización).
+
+### Consultas
+
+| Método | Ruta                                                | Quién   | Respuesta                                                                                                        |
+| ------ | --------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/solicitudes?pagina&porPagina&estado`       | CLIENTE | Solo las suyas `{ datos, paginacion }`, sin `imagenes` (con `totalImagenes`) y con su cotización (vista cliente) |
+| GET    | `/api/v1/solicitudes/:id`                           | CLIENTE | La suya con `imagenes` (enlaces temporales); ajena → 404                                                         |
+| GET    | `/api/v1/admin/solicitudes?pagina&porPagina&estado` | ADMIN   | Todas, con `cliente { id, nombre, email, telefono }`, servicio y resumen de la cotización                        |
+| GET    | `/api/v1/admin/solicitudes/:id`                     | ADMIN   | Detalle con la cotización y su **desglose** (si existe) e `imagenes`                                             |
+
+`estado`: `PENDIENTE | ENVIADA | ACEPTADA | RECHAZADA`, de la más reciente a la más antigua.
+
+### Estado coherente con la cotización
+
+Cuando la cotización enlazada pasa a ENVIADA (`PATCH /admin/cotizaciones/:id/enviar`), ACEPTADA o RECHAZADA
+(`PATCH /cotizaciones/:id/aceptar|rechazar`), la solicitud toma el **mismo estado en la misma transacción**.
+
+### `PATCH /api/v1/admin/solicitudes/:id/responder` (ADMIN, RF-11)
+
+Para una solicitud **sin cotización** (servicio por WhatsApp). Cuerpo estricto
+`{ "precioFinal": "120.50", "observacionesAdmin": "…"?, "complejidad": "BAJA|MEDIA|ALTA"? (MEDIA) }`.
+Crea una cotización **MANUAL** ENVIADA con el precio confirmado (`esEstimada: false`, RN-01) y la enlaza; la solicitud pasa a
+ENVIADA. Después el cliente la acepta o la rechaza con `/cotizaciones/:id/aceptar|rechazar`.
+
+Decisión (sin migración): los campos de cálculo de `cotizaciones`, obligatorios en el modelo, se guardan a 0 (horas,
+materiales y mano de obra; factor neutro 1.00), `valorEstimado = precioFinal`, `cantidad = 1` y la versión de precios vigente.
+
+| Caso                                              | Respuesta               |
+| ------------------------------------------------- | ----------------------- |
+| La solicitud ya tiene cotización (o se respondió) | 409 `CONFLICTO`         |
+| La solicitud no está PENDIENTE                    | 409 `CONFLICTO`         |
+| No hay configuración de precios vigente           | 422 `SIN_CONFIGURACION` |
+| No existe                                         | 404 `NO_ENCONTRADO`     |
+
+### Privacidad de las imágenes (RN-05, RNF-02)
+
+- Nunca tienen URL pública: en disco están en `PRIVADOS_DIR` (fuera de `/uploads`) y en Cloudinary son `authenticated`.
+- La API solo da un **enlace temporal** dentro de la solicitud, y solo al cliente dueño y a la administradora:
+  - Cloudinary: URL firmada de Cloudinary que caduca.
+  - Disco: `GET /api/v1/archivos/solicitudes/:imagenId?caduca=<epoch s>&firma=<HMAC-SHA256>` (sin token; la firma, con un
+    secreto derivado de `JWT_SECRET`, cubre el id y la caducidad: no se puede falsificar ni alargar). Firma alterada o
+    caducada → 403; imagen inexistente → 404. Responde la imagen con `Cache-Control: private, max-age=<restante>`.
+- Duración: `CLOUDINARY_URL_FIRMADA_SEGUNDOS` (300 s por defecto). Las apps deben pedir de nuevo la solicitud para renovar.
+
+### Errores
+
+| Caso                                                                           | Respuesta                                          |
+| ------------------------------------------------------------------------------ | -------------------------------------------------- |
+| Datos inválidos (fecha, descripción, complejidad…)                             | 400 `VALIDACION` con `detalles[].campo`            |
+| Contenido que no es imagen (o ilegible)                                        | 400 `VALIDACION` en `imagenes.<n>`                 |
+| Más imágenes de las permitidas o archivo en otro campo                         | 400 `VALIDACION` en `imagenes`                     |
+| Imagen mayor que `FOTO_MAX_MB`                                                 | 413 `ARCHIVO_DEMASIADO_GRANDE`                     |
+| Sin token / administradora en `/solicitudes` / cliente en `/admin/solicitudes` | 401 / 403 / 403                                    |
+| Solicitud ajena                                                                | 404 `NO_ENCONTRADO`                                |
+| Cloudinary caído al subir                                                      | 502 `ALMACENAMIENTO_NO_DISPONIBLE` (nada guardado) |
+
+### Pendiente (fuera del alcance de la 4.1)
+
+Pedidos (4.2), pantallas de la app y del panel (4.3a / 4.3b), notificaciones (RF-20), agenda (Fase 5) y pagos.
 
 ## Formato de errores
 
