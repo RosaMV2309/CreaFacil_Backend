@@ -106,6 +106,8 @@ interface ComunSolicitud {
   readonly origenCotizacion: OrigenCotizacion | null;
   readonly creadaEn: string;
   readonly actualizadaEn: string;
+  /** 4.2 (RF-14): pedido en el que se convirtió, o `null`. */
+  readonly pedido: { readonly id: string; readonly estado: string } | null;
 }
 
 export interface SolicitudClienteResumen extends ComunSolicitud {
@@ -245,6 +247,7 @@ function comun(solicitud: SolicitudGuardada): ComunSolicitud {
     origenCotizacion: origenDe(solicitud),
     creadaEn: iso(solicitud.createdAt),
     actualizadaEn: iso(solicitud.updatedAt),
+    pedido: solicitud.pedido ? { id: solicitud.pedido.id, estado: solicitud.pedido.estado } : null,
   };
 }
 

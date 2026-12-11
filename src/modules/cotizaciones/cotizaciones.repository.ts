@@ -1,4 +1,5 @@
 import type { PrismaClient } from '../../shared/database/prisma.js';
+import type { EstadoPedido } from '../pedidos/pedidos.schemas.js';
 import { MATERIAL_DE_RECETA } from '../servicios/receta.js';
 import type { LineaMaterial, MaterialDeCalculo } from './calculo.js';
 import type { Complejidad, EstadoCotizacion, FiltroListado } from './cotizaciones.schemas.js';
@@ -74,6 +75,8 @@ export interface CotizacionGuardada {
   readonly enviadaEn: Date | null;
   readonly respondidaEn: Date | null;
   readonly createdAt: Date;
+  /** Pedido en el que se convirtió (4.2, RF-12) o `null`. */
+  readonly pedido: { readonly id: string; readonly estado: EstadoPedido } | null;
   readonly materiales: LineaMaterial[];
 }
 
@@ -134,6 +137,8 @@ export const SELECCION_COTIZACION = {
   enviadaEn: true,
   respondidaEn: true,
   createdAt: true,
+  // 4.2 (RF-14): resumen del pedido en el que se convirtió (si ya se convirtió).
+  pedido: { select: { id: true, estado: true } },
   materiales: {
     select: {
       materialId: true,
@@ -170,6 +175,7 @@ export interface FilaCotizacion {
   enviadaEn: Date | null;
   respondidaEn: Date | null;
   createdAt: Date;
+  pedido: { id: string; estado: EstadoPedido } | null;
   materiales: {
     materialId: string;
     cantidad: Decimal;
@@ -207,6 +213,7 @@ export function mapearCotizacion(fila: FilaCotizacion): CotizacionGuardada {
     enviadaEn: fila.enviadaEn,
     respondidaEn: fila.respondidaEn,
     createdAt: fila.createdAt,
+    pedido: fila.pedido ? { id: fila.pedido.id, estado: fila.pedido.estado } : null,
     materiales: fila.materiales.map((detalle) => ({
       materialId: detalle.materialId,
       nombre: detalle.material.nombre,

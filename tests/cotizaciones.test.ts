@@ -313,6 +313,7 @@ function crearRepositorioFalso() {
         enviadaEn: null,
         respondidaEn: null,
         createdAt: new Date(1000),
+        pedido: null,
         materiales: [...datos.materiales],
       });
       return Promise.resolve(id);
@@ -464,9 +465,15 @@ describe('servicio de cotizaciones', () => {
         'creadaEn',
         'enviadaEn',
         'respondidaEn',
+        'pedido',
       ].sort(),
     );
-    expect(vista).toMatchObject({ estado: 'PENDIENTE', esEstimada: true, valorEstimado: '73.80' });
+    expect(vista).toMatchObject({
+      estado: 'PENDIENTE',
+      esEstimada: true,
+      valorEstimado: '73.80',
+      pedido: null,
+    });
   });
 
   it('flujo de estados con RN-05, RN-01 y 409 en transiciones inválidas', async () => {
@@ -557,6 +564,7 @@ describe('servicio de cotizaciones', () => {
       enviadaEn: null,
       respondidaEn: null,
       createdAt: new Date(0),
+      pedido: null,
       materiales: [
         {
           materialId: 'm',

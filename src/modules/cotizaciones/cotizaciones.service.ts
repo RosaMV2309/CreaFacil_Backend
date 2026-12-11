@@ -76,7 +76,17 @@ export interface CotizacionCliente {
   readonly creadaEn: string;
   readonly enviadaEn: string | null;
   readonly respondidaEn: string | null;
+  /** 4.2 (RF-14): pedido en el que se convirtió, o `null`. */
+  readonly pedido: ResumenPedidoCotizacion | null;
 }
+
+export interface ResumenPedidoCotizacion {
+  readonly id: string;
+  readonly estado: string;
+}
+
+const resumenPedido = (c: CotizacionGuardada): ResumenPedidoCotizacion | null =>
+  c.pedido ? { id: c.pedido.id, estado: c.pedido.estado } : null;
 
 export interface CotizacionAdminResumen {
   readonly id: string;
@@ -91,6 +101,7 @@ export interface CotizacionAdminResumen {
   readonly creadaEn: string;
   readonly enviadaEn: string | null;
   readonly respondidaEn: string | null;
+  readonly pedido: ResumenPedidoCotizacion | null;
 }
 
 export interface DesgloseCotizacion {
@@ -148,6 +159,7 @@ export function aVistaCliente(c: CotizacionGuardada): CotizacionCliente {
     creadaEn: c.createdAt.toISOString(),
     enviadaEn: iso(c.enviadaEn),
     respondidaEn: iso(c.respondidaEn),
+    pedido: resumenPedido(c),
   };
 }
 
@@ -165,6 +177,7 @@ export function aResumenAdmin(c: CotizacionGuardada): CotizacionAdminResumen {
     creadaEn: c.createdAt.toISOString(),
     enviadaEn: iso(c.enviadaEn),
     respondidaEn: iso(c.respondidaEn),
+    pedido: resumenPedido(c),
   };
 }
 
