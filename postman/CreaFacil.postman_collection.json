@@ -4608,7 +4608,7 @@
                   "    pm.expect([c.anchoCm, c.altoCm]).to.eql(['60.00', '40.50']);",
                   "});",
                   "pm.test('vista del cliente: solo el estimado, SIN desglose (lista exacta de claves)', function () {",
-                  "    pm.expect(Object.keys(pm.response.json()).sort()).to.eql([\"altoCm\",\"anchoCm\",\"cantidad\",\"complejidad\",\"creadaEn\",\"detallesDiseno\",\"enviadaEn\",\"esEstimada\",\"estado\",\"id\",\"observacionesAdmin\",\"precioFinal\",\"respondidaEn\",\"servicio\",\"valorEstimado\"]);",
+                  "    pm.expect(Object.keys(pm.response.json()).sort()).to.eql([\"altoCm\",\"anchoCm\",\"cantidad\",\"complejidad\",\"creadaEn\",\"detallesDiseno\",\"enviadaEn\",\"esEstimada\",\"estado\",\"id\",\"observacionesAdmin\",\"pedido\",\"precioFinal\",\"respondidaEn\",\"servicio\",\"valorEstimado\"]);",
                   "});"
                 ]
               }
@@ -5146,7 +5146,7 @@
                   "    pm.expect(c.observacionesAdmin).to.eql('Incluye la entrega en Portoviejo');",
                   "});",
                   "pm.test('vista del cliente: solo el estimado, SIN desglose (lista exacta de claves)', function () {",
-                  "    pm.expect(Object.keys(pm.response.json()).sort()).to.eql([\"altoCm\",\"anchoCm\",\"cantidad\",\"complejidad\",\"creadaEn\",\"detallesDiseno\",\"enviadaEn\",\"esEstimada\",\"estado\",\"id\",\"observacionesAdmin\",\"precioFinal\",\"respondidaEn\",\"servicio\",\"valorEstimado\"]);",
+                  "    pm.expect(Object.keys(pm.response.json()).sort()).to.eql([\"altoCm\",\"anchoCm\",\"cantidad\",\"complejidad\",\"creadaEn\",\"detallesDiseno\",\"enviadaEn\",\"esEstimada\",\"estado\",\"id\",\"observacionesAdmin\",\"pedido\",\"precioFinal\",\"respondidaEn\",\"servicio\",\"valorEstimado\"]);",
                   "});"
                 ]
               }
@@ -6433,6 +6433,1162 @@
       ]
     },
     {
+      "name": "Pedidos",
+      "description": "Fase 4 · 4.2 (RF-12, RF-13, RF-14, RF-16, RN-02, RN-05): la administradora convierte las cotizaciones aceptadas del cliente [newman] en pedidos, los avanza hasta ENTREGADO o los cancela; el cliente consulta los suyos. Usa los datos que dejan las carpetas Cotizaciones y Solicitudes.",
+      "item": [
+        {
+          "name": "Convertir sin sesión (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionSolicitud}}\",\n  \"fechaInicio\": \"2030-01-01\",\n  \"fechaEntregaPrevista\": \"2030-01-02\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Convertir con el token del cliente (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionSolicitud}}\",\n  \"fechaInicio\": \"2030-01-01\",\n  \"fechaEntregaPrevista\": \"2030-01-02\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: convertir una cotización rechazada (409, RF-12)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Fechas en días (AAAA-MM-DD). La API exige inicio desde hoy (Ecuador) y entrega >= inicio.",
+                  "const dia = function (n) { return new Date(Date.now() + n * 86400000).toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('fechaInicioPedido', dia(2));",
+                  "pm.collectionVariables.set('fechaEntregaPedido', dia(6));",
+                  "pm.collectionVariables.set('fechaEntregaPedido2', dia(9));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('solo las aceptadas', function () {",
+                  "    pm.expect(pm.response.json().error.mensaje).to.eql('Solo se puede convertir en pedido una cotización aceptada. Esta cotización está rechazada.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacion2}}\",\n  \"fechaInicio\": \"{{fechaInicioPedido}}\",\n  \"fechaEntregaPrevista\": \"{{fechaEntregaPedido}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: convertir con la entrega antes del inicio (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('señala fechaEntregaPrevista', function () {",
+                  "    pm.expect(pm.response.json().error.detalles[0].campo).to.eql('fechaEntregaPrevista');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionSolicitud}}\",\n  \"fechaInicio\": \"{{fechaEntregaPedido}}\",\n  \"fechaEntregaPrevista\": \"{{fechaInicioPedido}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: convertir la cotización aceptada de la solicitud (201, RF-12, RN-02)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.collectionVariables.set('idPedido', p.id);",
+                  "pm.test('PENDIENTE con la solicitud enlazada y la duración por defecto (5 días)', function () {",
+                  "    pm.expect(p.estado).to.eql('PENDIENTE');",
+                  "    pm.expect(p.solicitudId).to.eql(pm.collectionVariables.get('idSolicitud'));",
+                  "    pm.expect(p.cotizacionId).to.eql(pm.collectionVariables.get('idCotizacionSolicitud'));",
+                  "    pm.expect(p.fechaInicio).to.eql(pm.collectionVariables.get('fechaInicioPedido'));",
+                  "    pm.expect(p.duracionEstimadaDias).to.eql(5);",
+                  "    pm.expect(p.entregadoEn).to.be.null;",
+                  "});",
+                  "pm.test('RN-02: el precio acordado es el que aceptó el cliente', function () {",
+                  "    pm.expect(p.precioAcordado).to.eql(p.cotizacion.precioFinal || p.cotizacion.valorEstimado);",
+                  "    pm.expect(p.cotizacion.pedido).to.eql({ id: p.id, estado: 'PENDIENTE' });",
+                  "});",
+                  "pm.test('primera fila del historial hecha por la administradora', function () {",
+                  "    pm.expect(p.historial).to.have.lengthOf(1);",
+                  "    pm.expect(p.historial[0].estadoAnterior).to.be.null;",
+                  "    pm.expect(p.historial[0].usuario).to.have.property('nombre');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "description": "POST /api/v1/admin/pedidos (RF-12, RF-16, RN-02): convierte una cotización ACEPTADA (y su solicitud, si la tiene) en un pedido PENDIENTE. precioAcordado = precioFinal ?? valorEstimado, copiado. Fechas AAAA-MM-DD (inicio desde hoy en Ecuador, entrega >= inicio); duracionEstimadaDias opcional (por defecto los días del intervalo, ambos incluidos). No comprueba cruces de agenda (Fase 5).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionSolicitud}}\",\n  \"fechaInicio\": \"{{fechaInicioPedido}}\",\n  \"fechaEntregaPrevista\": \"{{fechaEntregaPedido}}\",\n  \"notas\": \"Nota interna: comprar papel crepé\",\n  \"comentario\": \"Pedido registrado\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: convertirla otra vez (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('ya es un pedido', function () { pm.expect(pm.response.json().error.mensaje).to.eql('Esta cotización ya se convirtió en un pedido.'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionSolicitud}}\",\n  \"fechaInicio\": \"{{fechaInicioPedido}}\",\n  \"fechaEntregaPrevista\": \"{{fechaEntregaPedido}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "La solicitud muestra su pedido (200, RF-14)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('pedido { id, estado }', function () {",
+                  "    pm.expect(pm.response.json().pedido).to.eql({ id: pm.collectionVariables.get('idPedido'), estado: 'PENDIENTE' });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/{{idSolicitud}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes", "{{idSolicitud}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: pasar de PENDIENTE a LISTO (409, RF-13)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('explica las transiciones posibles', function () {",
+                  "    pm.expect(pm.response.json().error.mensaje).to.eql('Un pedido pendiente no puede pasar a listo: solo a en proceso o cancelado.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"LISTO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: pasar a EN_PROCESO (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('EN_PROCESO con 2 filas de historial', function () {",
+                  "    pm.expect(p.estado).to.eql('EN_PROCESO');",
+                  "    pm.expect(p.historial).to.have.lengthOf(2);",
+                  "    pm.expect(p.historial[1].estadoNuevo).to.eql('EN_PROCESO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_PROCESO\",\n  \"comentario\": \"Empezamos el trabajo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: pasar a LISTO (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('LISTO con 3 filas de historial', function () {",
+                  "    pm.expect(p.estado).to.eql('LISTO');",
+                  "    pm.expect(p.historial).to.have.lengthOf(3);",
+                  "    pm.expect(p.historial[2].estadoNuevo).to.eql('LISTO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"LISTO\",\n  \"comentario\": \"Listo para retirar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: pasar a ENTREGADO (200, guarda entregadoEn)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('ENTREGADO con entregadoEn y el historial completo', function () {",
+                  "    pm.expect(p.estado).to.eql('ENTREGADO');",
+                  "    pm.expect(Date.parse(p.entregadoEn)).to.be.a(\"number\").and.not.NaN;",
+                  "    pm.expect(p.historial.map(function (c) { return c.estadoNuevo; })).to.eql([",
+                  "        'PENDIENTE', 'EN_PROCESO', 'LISTO', 'ENTREGADO']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido}}", "estado"]
+            },
+            "description": "PATCH /api/v1/admin/pedidos/:id/estado {estado, comentario?} (RF-13). Transiciones: PENDIENTE → EN_PROCESO | CANCELADO; EN_PROCESO → LISTO | CANCELADO; LISTO → ENTREGADO | CANCELADO. ENTREGADO y CANCELADO son finales (409). Cada cambio añade una fila al historial en la misma transacción.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"ENTREGADO\",\n  \"comentario\": \"Entregado en mano\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: editar un pedido entregado (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notas\": \"Demasiado tarde\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Listar mis pedidos (200, RF-14)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const r = pm.response.json();",
+                  "pm.test('incluye el pedido, sin historial en el listado', function () {",
+                  "    const p = r.datos.find(function (x) { return x.id === pm.collectionVariables.get('idPedido'); });",
+                  "    pm.expect(p).to.be.an(\"object\");",
+                  "    pm.expect(p.estado).to.eql('ENTREGADO');",
+                  "    pm.expect(p).to.not.have.property('historial');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos?pagina=1&porPagina=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos"],
+              "query": [
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver mi pedido sin datos internos (200, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('sin notas, desglose, cliente ni quién hizo los cambios', function () {",
+                  "    pm.expect(p).to.not.have.property('notas');",
+                  "    pm.expect(p).to.not.have.property('cotizacion');",
+                  "    pm.expect(p).to.not.have.property('cliente');",
+                  "    pm.expect(JSON.stringify(p)).to.not.match(/desglose|usuario/);",
+                  "    pm.expect(p.historial[1].comentario).to.eql('Empezamos el trabajo');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedido}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedido}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver un pedido ajeno (404, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('no revela que existe', function () { pm.expect(pm.response.json().error.mensaje).to.eql('El pedido no existe.'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtroCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedido}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedido}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Mis pedidos con el token de la administradora (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: convertir la cotización sin solicitud (201, precio final 75.00)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.collectionVariables.set('idPedido2', p.id);",
+                  "pm.test('precio acordado 75.00, sin solicitud y con la duración indicada', function () {",
+                  "    pm.expect(p.precioAcordado).to.eql('75.00');",
+                  "    pm.expect(p.solicitudId).to.be.null;",
+                  "    pm.expect(p.duracionEstimadaDias).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacion}}\",\n  \"fechaInicio\": \"{{fechaInicioPedido}}\",\n  \"fechaEntregaPrevista\": \"{{fechaEntregaPedido}}\",\n  \"duracionEstimadaDias\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: editar fechas y notas (200; el precio no se edita)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('nueva entrega y notas; precio y duración se conservan', function () {",
+                  "    pm.expect(p.fechaEntregaPrevista).to.eql(pm.collectionVariables.get('fechaEntregaPedido2'));",
+                  "    pm.expect(p.notas).to.eql('El cliente pidió más tiempo');",
+                  "    pm.expect(p.precioAcordado).to.eql('75.00');",
+                  "    pm.expect(p.duracionEstimadaDias).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido2}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido2}}"]
+            },
+            "description": "PATCH /api/v1/admin/pedidos/:id {fechaInicio?, fechaEntregaPrevista?, duracionEstimadaDias?, notas?}: solo si el pedido no está ENTREGADO ni CANCELADO. El precio acordado NUNCA se edita (RN-02): enviarlo es un 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaEntregaPrevista\": \"{{fechaEntregaPedido2}}\",\n  \"notas\": \"El cliente pidió más tiempo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: intentar cambiar el precio acordado (400, RN-02)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('campo no permitido', function () { pm.expect(pm.response.json().error.detalles[0].campo).to.eql('precioAcordado'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido2}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido2}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioAcordado\": \"1.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: cancelar el pedido (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('CANCELADO sin entregadoEn', function () {",
+                  "    pm.expect(pm.response.json().estado).to.eql('CANCELADO');",
+                  "    pm.expect(pm.response.json().entregadoEn).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido2}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido2}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"CANCELADO\",\n  \"comentario\": \"El cliente desistió\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: reabrir un pedido cancelado (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('cancelado es final', function () { pm.expect(pm.response.json().error.mensaje).to.eql('El pedido está cancelado y ya no puede cambiar de estado.'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido2}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido2}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_PROCESO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: listar los entregados (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('incluye el pedido entregado con su cliente', function () {",
+                  "    const p = pm.response.json().datos.find(function (x) { return x.id === pm.collectionVariables.get('idPedido'); });",
+                  "    pm.expect(p.cliente.email).to.eql(pm.collectionVariables.get('emailCliente'));",
+                  "    pm.expect(pm.response.json().datos.every(function (x) { return x.estado === 'ENTREGADO'; })).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos?estado=ENTREGADO&pagina=1&porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"],
+              "query": [
+                {
+                  "key": "estado",
+                  "value": "ENTREGADO"
+                },
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": "GET /api/v1/admin/pedidos?estado&entregaDesde&entregaHasta&pagina&porPagina: ordenados por fecha de entrega prevista, con cliente, servicio y precio acordado."
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: ver el detalle con historial, cotización y solicitud (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('notas internas, desglose y quién hizo cada cambio', function () {",
+                  "    pm.expect(p.notas).to.eql('Nota interna: comprar papel crepé');",
+                  "    pm.expect(p.cotizacion).to.have.property('desglose');",
+                  "    pm.expect(p.solicitud.id).to.eql(pm.collectionVariables.get('idSolicitud'));",
+                  "    pm.expect(p.historial).to.have.lengthOf(4);",
+                  "    pm.expect(p.historial[3].usuario).to.have.property('id');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedido}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedido}}"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Errores",
       "description": "Contrato de errores de la API: siempre JSON con `{ error: { codigo, mensaje, detalles? } }` y el código HTTP correcto (RNF-02). Los 401 de autenticación están en la carpeta Autenticación; los 403 por rol llegarán en la subfase 1.2 (RF-02).",
       "item": [
@@ -6874,6 +8030,26 @@
     },
     {
       "key": "idCotizacionWhatsapp",
+      "value": ""
+    },
+    {
+      "key": "fechaInicioPedido",
+      "value": ""
+    },
+    {
+      "key": "fechaEntregaPedido",
+      "value": ""
+    },
+    {
+      "key": "fechaEntregaPedido2",
+      "value": ""
+    },
+    {
+      "key": "idPedido",
+      "value": ""
+    },
+    {
+      "key": "idPedido2",
       "value": ""
     }
   ]

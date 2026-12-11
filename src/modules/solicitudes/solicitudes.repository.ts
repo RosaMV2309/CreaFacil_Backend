@@ -7,6 +7,7 @@ import {
   SELECCION_COTIZACION,
 } from '../cotizaciones/cotizaciones.repository.js';
 import type { Complejidad } from '../cotizaciones/cotizaciones.schemas.js';
+import type { EstadoPedido } from '../pedidos/pedidos.schemas.js';
 import type { EstadoSolicitud, FiltroSolicitudes } from './solicitudes.schemas.js';
 
 /**
@@ -42,6 +43,7 @@ export interface SolicitudGuardada {
   readonly updatedAt: Date;
   readonly imagenes: ImagenGuardada[];
   readonly cotizacion: CotizacionGuardada | null;
+  readonly pedido: { readonly id: string; readonly estado: EstadoPedido } | null;
 }
 
 export interface NuevaSolicitud {
@@ -100,6 +102,8 @@ const SELECCION = {
     orderBy: [{ orden: 'asc' as const }, { id: 'asc' as const }],
   },
   cotizacion: { select: SELECCION_COTIZACION },
+  // 4.2 (RF-14): pedido en el que se convirtió (si ya se convirtió).
+  pedido: { select: { id: true, estado: true } },
 };
 
 type FilaSolicitud = Omit<SolicitudGuardada, 'imagenes' | 'cotizacion'> & {
@@ -124,6 +128,7 @@ export function mapearSolicitud(fila: FilaSolicitud): SolicitudGuardada {
       referencia: imagen.url,
     })),
     cotizacion: fila.cotizacion ? mapearCotizacion(fila.cotizacion) : null,
+    pedido: fila.pedido ? { id: fila.pedido.id, estado: fila.pedido.estado } : null,
   };
 }
 

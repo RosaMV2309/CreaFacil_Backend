@@ -1,0 +1,324 @@
+import type { PrismaClient } from '../../shared/database/prisma.js';
+import { escribirConControl } from '../../shared/database/errores-prisma.js';
+import {
+  type CotizacionGuardada,
+  mapearCotizacion,
+  SELECCION_COTIZACION,
+} from '../cotizaciones/cotizaciones.repository.js';
+import type { EstadoCotizacion } from '../cotizaciones/cotizaciones.schemas.js';
+import type { EstadoSolicitud } from '../solicitudes/solicitudes.schemas.js';
+import type { EstadoPedido, FiltroPedidosAdmin, FiltroPedidosCliente } from './pedidos.schemas.js';
+
+/**
+ * Acceso a datos de los pedidos (RF-12, RF-13, RF-14, RF-16; RNF-07). Sin reglas de negocio.
+ *
+ * - RN-05: las consultas del cliente filtran SIEMPRE por el `clienteId` del token (`where`).
+ * - RN-02: `precioAcordado` se COPIA al crear el pedido y no hay ninguna escritura que lo cambie.
+ * - Los cambios de estado son atómicos: `updateMany` con el estado de origen en el WHERE y la fila
+ *   del historial en la MISMA transacción.
+ */
+
+export interface CambioHistorial {
+  readonly id: string;
+  readonly estadoAnterior: EstadoPedido | null;
+  readonly estadoNuevo: EstadoPedido;
+  readonly comentario: string | null;
+  readonly fecha: Date;
+  readonly usuario: { readonly id: string; readonly nombre: string };
+}
+
+export interface PedidoGuardado {
+  readonly id: string;
+  readonly clienteId: string;
+  readonly cliente: {
+    readonly id: string;
+    readonly nombre: string;
+    readonly email: string;
+    readonly telefono: string | null;
+  };
+  readonly solicitud: {
+    readonly id: string;
+    readonly descripcion: string;
+    readonly fechaDeseada: Date;
+    readonly estado: EstadoSolicitud;
+    readonly totalImagenes: number;
+    readonly servicio: { readonly id: string; readonly nombre: string } | null;
+  } | null;
+  readonly cotizacion: CotizacionGuardada | null;
+  readonly precioAcordado: string;
+  readonly fechaInicio: Date;
+  readonly fechaEntregaPrevista: Date;
+  readonly duracionEstimadaDias: number;
+  readonly estado: EstadoPedido;
+  readonly notas: string | null;
+  readonly entregadoEn: Date | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+  readonly historial: CambioHistorial[];
+}
+
+/** Lo que el servicio necesita saber de la cotización antes de convertirla (RF-12). */
+export interface CotizacionParaConvertir {
+  readonly id: string;
+  readonly clienteId: string;
+  readonly estado: EstadoCotizacion;
+  readonly valorEstimado: string;
+  readonly precioFinal: string | null;
+  readonly solicitudId: string | null;
+  readonly pedidoId: string | null;
+}
+
+export interface NuevoPedido {
+  readonly clienteId: string;
+  readonly cotizacionId: string;
+  readonly solicitudId: string | null;
+  readonly precioAcordado: string;
+  readonly fechaInicio: Date;
+  readonly fechaEntregaPrevista: Date;
+  readonly duracionEstimadaDias: number;
+  readonly notas: string | null;
+  /** Primera fila del historial (estadoAnterior null). */
+  readonly usuarioId: string;
+  readonly comentario: string | null;
+}
+
+export interface CambioEstadoPedido {
+  readonly id: string;
+  readonly desde: EstadoPedido;
+  readonly hacia: EstadoPedido;
+  readonly usuarioId: string;
+  readonly comentario: string | null;
+  /** Solo al pasar a ENTREGADO (RF-23). */
+  readonly entregadoEn?: Date;
+}
+
+export interface EdicionPedido {
+  readonly fechaInicio: Date;
+  readonly fechaEntregaPrevista: Date;
+  readonly duracionEstimadaDias: number;
+  readonly notas?: string | null;
+}
+
+export interface PedidosRepository {
+  obtenerCotizacionParaConvertir(cotizacionId: string): Promise<CotizacionParaConvertir | null>;
+  /** Crea el pedido y su primera fila de historial. `null` si la cotización ya tiene pedido. */
+  crear(datos: NuevoPedido): Promise<string | null>;
+  listar(
+    clienteId: string | null,
+    filtro: FiltroPedidosCliente & Partial<FiltroPedidosAdmin>,
+  ): Promise<{ filas: PedidoGuardado[]; total: number }>;
+  /** `clienteId` null = cualquiera (administradora); si no, solo si es suyo (RN-05). */
+  obtener(id: string, clienteId: string | null): Promise<PedidoGuardado | null>;
+  /** true si se aplicó; false si el pedido ya no estaba en `desde`. */
+  cambiarEstado(cambio: CambioEstadoPedido): Promise<boolean>;
+  /** true si se aplicó; false si el pedido ya está en un estado final (o no existe). */
+  editar(id: string, finales: readonly EstadoPedido[], datos: EdicionPedido): Promise<boolean>;
+}
+
+type Decimal = { toFixed(decimales: number): string };
+
+const SELECCION = {
+  id: true,
+  clienteId: true,
+  cliente: { select: { id: true, nombre: true, email: true, telefono: true } },
+  solicitud: {
+    select: {
+      id: true,
+      descripcion: true,
+      fechaDeseada: true,
+      estado: true,
+      servicio: { select: { id: true, nombre: true } },
+      _count: { select: { imagenes: true } },
+    },
+  },
+  cotizacion: { select: SELECCION_COTIZACION },
+  precioAcordado: true,
+  fechaInicioPrevista: true,
+  fechaEntregaPrevista: true,
+  duracionEstimadaDias: true,
+  estado: true,
+  notas: true,
+  entregadoEn: true,
+  createdAt: true,
+  updatedAt: true,
+  historial: {
+    select: {
+      id: true,
+      estadoAnterior: true,
+      estadoNuevo: true,
+      comentario: true,
+      fecha: true,
+      usuario: { select: { id: true, nombre: true } },
+    },
+    orderBy: [{ fecha: 'asc' as const }, { id: 'asc' as const }],
+  },
+};
+
+interface FilaPedido {
+  id: string;
+  clienteId: string;
+  cliente: PedidoGuardado['cliente'];
+  solicitud: {
+    id: string;
+    descripcion: string;
+    fechaDeseada: Date;
+    estado: EstadoSolicitud;
+    servicio: { id: string; nombre: string } | null;
+    _count: { imagenes: number };
+  } | null;
+  cotizacion: Parameters<typeof mapearCotizacion>[0] | null;
+  precioAcordado: Decimal;
+  fechaInicioPrevista: Date;
+  fechaEntregaPrevista: Date;
+  duracionEstimadaDias: number;
+  estado: EstadoPedido;
+  notas: string | null;
+  entregadoEn: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  historial: CambioHistorial[];
+}
+
+export function mapearPedido(fila: FilaPedido): PedidoGuardado {
+  const { solicitud } = fila;
+  return {
+    id: fila.id,
+    clienteId: fila.clienteId,
+    cliente: { ...fila.cliente },
+    solicitud: solicitud
+      ? {
+          id: solicitud.id,
+          descripcion: solicitud.descripcion,
+          fechaDeseada: solicitud.fechaDeseada,
+          estado: solicitud.estado,
+          totalImagenes: solicitud._count.imagenes,
+          servicio: solicitud.servicio ? { ...solicitud.servicio } : null,
+        }
+      : null,
+    cotizacion: fila.cotizacion ? mapearCotizacion(fila.cotizacion) : null,
+    precioAcordado: fila.precioAcordado.toFixed(2),
+    fechaInicio: fila.fechaInicioPrevista,
+    fechaEntregaPrevista: fila.fechaEntregaPrevista,
+    duracionEstimadaDias: fila.duracionEstimadaDias,
+    estado: fila.estado,
+    notas: fila.notas,
+    entregadoEn: fila.entregadoEn,
+    createdAt: fila.createdAt,
+    updatedAt: fila.updatedAt,
+    historial: fila.historial.map((cambio) => ({ ...cambio, usuario: { ...cambio.usuario } })),
+  };
+}
+
+export function crearPedidosRepository(prisma: PrismaClient): PedidosRepository {
+  return {
+    obtenerCotizacionParaConvertir: async (cotizacionId) => {
+      const fila = await prisma.cotizacion.findUnique({
+        where: { id: cotizacionId },
+        select: {
+          id: true,
+          clienteId: true,
+          estado: true,
+          valorEstimado: true,
+          precioFinal: true,
+          solicitud: { select: { id: true } },
+          pedido: { select: { id: true } },
+        },
+      });
+      if (!fila) {
+        return null;
+      }
+      return {
+        id: fila.id,
+        clienteId: fila.clienteId,
+        estado: fila.estado,
+        valorEstimado: fila.valorEstimado.toFixed(2),
+        precioFinal: fila.precioFinal === null ? null : fila.precioFinal.toFixed(2),
+        solicitudId: fila.solicitud?.id ?? null,
+        pedidoId: fila.pedido?.id ?? null,
+      };
+    },
+
+    crear: async ({ usuarioId, comentario, fechaInicio, ...datos }) => {
+      // Una sola sentencia anidada (pedido + historial): Prisma la ejecuta en una transacción.
+      // Los índices únicos de cotizacion_id y solicitud_id impiden un segundo pedido aunque dos
+      // peticiones lleguen a la vez: la segunda recibe P2002 → null.
+      const resultado = await escribirConControl(() =>
+        prisma.pedido.create({
+          data: {
+            ...datos,
+            fechaInicioPrevista: fechaInicio,
+            estado: 'PENDIENTE',
+            historial: {
+              create: { estadoAnterior: null, estadoNuevo: 'PENDIENTE', usuarioId, comentario },
+            },
+          },
+          select: { id: true },
+        }),
+      );
+      return resultado.ok ? resultado.valor.id : null;
+    },
+
+    listar: async (clienteId, { pagina, porPagina, estado, entregaDesde, entregaHasta }) => {
+      const rango = {
+        ...(entregaDesde ? { gte: new Date(`${entregaDesde}T00:00:00.000Z`) } : {}),
+        ...(entregaHasta ? { lte: new Date(`${entregaHasta}T00:00:00.000Z`) } : {}),
+      };
+      const where = {
+        ...(clienteId === null ? {} : { clienteId }),
+        ...(estado ? { estado } : {}),
+        ...(entregaDesde || entregaHasta ? { fechaEntregaPrevista: rango } : {}),
+      };
+      // La administradora planifica por fecha de entrega; el cliente ve primero lo más reciente.
+      const orderBy =
+        clienteId === null
+          ? [
+              { fechaEntregaPrevista: 'asc' as const },
+              { createdAt: 'desc' as const },
+              { id: 'asc' as const },
+            ]
+          : [{ createdAt: 'desc' as const }, { id: 'asc' as const }];
+      const [filas, total] = await prisma.$transaction([
+        prisma.pedido.findMany({
+          where,
+          select: SELECCION,
+          orderBy,
+          skip: (pagina - 1) * porPagina,
+          take: porPagina,
+        }),
+        prisma.pedido.count({ where }),
+      ]);
+      return { filas: filas.map(mapearPedido), total };
+    },
+
+    obtener: async (id, clienteId) => {
+      const fila = await prisma.pedido.findFirst({
+        where: { id, ...(clienteId === null ? {} : { clienteId }) },
+        select: SELECCION,
+      });
+      return fila ? mapearPedido(fila) : null;
+    },
+
+    cambiarEstado: ({ id, desde, hacia, usuarioId, comentario, entregadoEn }) =>
+      prisma.$transaction(async (tx) => {
+        const { count } = await tx.pedido.updateMany({
+          where: { id, estado: desde },
+          data: { estado: hacia, ...(entregadoEn ? { entregadoEn } : {}) },
+        });
+        if (count !== 1) {
+          return false;
+        }
+        await tx.historialEstadoPedido.create({
+          data: { pedidoId: id, estadoAnterior: desde, estadoNuevo: hacia, usuarioId, comentario },
+        });
+        return true;
+      }),
+
+    editar: async (id, finales, { fechaInicio, ...datos }) => {
+      const { count } = await prisma.pedido.updateMany({
+        where: { id, estado: { notIn: [...finales] } },
+        data: { ...datos, fechaInicioPrevista: fechaInicio },
+      });
+      return count === 1;
+    },
+  };
+}

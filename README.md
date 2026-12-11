@@ -1269,7 +1269,94 @@ materiales y mano de obra; factor neutro 1.00), `valorEstimado = precioFinal`, `
 
 ### Pendiente (fuera del alcance de la 4.1)
 
-Pedidos (4.2), pantallas de la app y del panel (4.3a / 4.3b), notificaciones (RF-20), agenda (Fase 5) y pagos.
+Pantallas de la app y del panel (4.3a / 4.3b), notificaciones (RF-20), agenda (Fase 5) y pagos. Los pedidos llegaron en la 4.2.
+
+## Pedidos (RF-12, RF-13, RF-14, RF-16, RN-02, RN-03, RN-05)
+
+La administradora convierte en pedido una cotización **ACEPTADA** (venga o no de una solicitud), lo hace avanzar de estado y
+el cliente consulta los suyos. **Sin migración**: usa los modelos `Pedido` e `HistorialEstadoPedido` de la 0.4.
+
+### Endpoints
+
+| Método | Ruta                                                                      | Quién   | Qué hace                                                                        |
+| ------ | ------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------- |
+| POST   | `/api/v1/admin/pedidos`                                                   | ADMIN   | Convierte una cotización ACEPTADA en pedido PENDIENTE (201, detalle admin)      |
+| PATCH  | `/api/v1/admin/pedidos/:id/estado`                                        | ADMIN   | Cambia el estado `{ estado, comentario? }` y añade una fila al historial        |
+| PATCH  | `/api/v1/admin/pedidos/:id`                                               | ADMIN   | Edita `fechaInicio`, `fechaEntregaPrevista`, `duracionEstimadaDias`, `notas`    |
+| GET    | `/api/v1/admin/pedidos?estado&entregaDesde&entregaHasta&pagina&porPagina` | ADMIN   | Todos, por fecha de entrega prevista, con cliente, servicio y precio            |
+| GET    | `/api/v1/admin/pedidos/:id`                                               | ADMIN   | Detalle con notas, historial (con usuario), cotización con desglose y solicitud |
+| GET    | `/api/v1/pedidos?estado&pagina&porPagina`                                 | CLIENTE | Solo los suyos, del más reciente al más antiguo (sin historial)                 |
+| GET    | `/api/v1/pedidos/:id`                                                     | CLIENTE | El suyo con su historial; ajeno → 404                                           |
+
+`POST /admin/pedidos` (cuerpo estricto):
+
+```json
+{
+  "cotizacionId": "uuid",
+  "fechaInicio": "2027-01-10",
+  "fechaEntregaPrevista": "2027-01-14",
+  "duracionEstimadaDias": 3,
+  "notas": "Nota interna (opcional)",
+  "comentario": "Comentario del primer registro del historial (opcional)"
+}
+```
+
+- Solo cotizaciones **ACEPTADAS** (RF-12; las solicitudes siguen el estado de su cotización, así que «solicitud aceptada» =
+  «cotización aceptada»). Si la cotización viene de una solicitud, el pedido enlaza también `solicitudId`.
+- Una cotización genera **como mucho un pedido**: si ya lo tiene → 409; dos peticiones simultáneas → una 201 y la otra 409
+  (índice único de `cotizacion_id`).
+- **RN-02**: `precioAcordado = precioFinal ?? valorEstimado` se **copia**. Cambiar después los precios, las recetas o la tarifa
+  no lo altera y la API no permite editarlo (enviarlo es un 400).
+- **RF-16, fechas** (días `AAAA-MM-DD` de Ecuador, `America/Guayaquil`, como en la 4.1): `fechaInicio` desde hoy y hasta dos
+  años; `fechaEntregaPrevista ≥ fechaInicio` y hasta dos años. `duracionEstimadaDias` es opcional: por defecto son los días del
+  intervalo **con ambos extremos incluidos** (`entrega − inicio + 1`; mismo día = 1). Si se indica, entre 1 y ese número.
+- Estado inicial PENDIENTE y primera fila del historial (`estadoAnterior: null`, usuario = la administradora del token).
+- **No comprueba cruces de agenda** (Fase 5, RF-17, RN-04).
+
+### Estados y transiciones (RF-13)
+
+| Desde      | Puede pasar a         |
+| ---------- | --------------------- |
+| PENDIENTE  | EN_PROCESO, CANCELADO |
+| EN_PROCESO | LISTO, CANCELADO      |
+| LISTO      | ENTREGADO, CANCELADO  |
+| ENTREGADO  | — (final)             |
+| CANCELADO  | — (final)             |
+
+- Cualquier otra transición → 409 con un mensaje que explica las posibles (p. ej. «Un pedido pendiente no puede pasar a listo:
+  solo a en proceso o cancelado.»).
+- El cambio es atómico (`updateMany` con el estado de origen) y la fila del historial va en la **misma transacción**; dos
+  cambios simultáneos → uno 200 y el otro 409.
+- Al pasar a ENTREGADO se guarda `entregadoEn` (para el reporte RF-23).
+- `PATCH /admin/pedidos/:id` solo si el pedido no está ENTREGADO ni CANCELADO (409). Si cambian las fechas sin indicar la
+  duración, se conserva la guardada si cabe en el intervalo nuevo; si no, pasa a ser el intervalo completo. La fecha de inicio
+  guardada puede quedar en el pasado (pedido en curso); una fecha de inicio **nueva** debe ser desde hoy.
+
+### Qué ve cada rol (RN-05)
+
+- **Cliente**: `{ id, estado, servicio, precioAcordado, fechaInicio, fechaEntregaPrevista, duracionEstimadaDias, cotizacionId,
+solicitudId, entregadoEn, creadoEn, actualizadoEn }` y, en el detalle, `historial: [{ estadoAnterior, estadoNuevo, comentario,
+fecha }]`. **Sin** notas internas, sin desglose de la cotización y sin saber quién hizo cada cambio. El **comentario** de un
+  cambio de estado **sí lo ve el cliente** (el panel debe indicarlo); lo interno va en `notas`.
+- **Administradora**: además `cliente { id, nombre, email, telefono }` y, en el detalle, `notas`, `historial[].id` y
+  `historial[].usuario { id, nombre }`, `cotizacion` (detalle con desglose) y `solicitud { id, descripcion, fechaDeseada, estado,
+totalImagenes }` (las imágenes, en `/admin/solicitudes/:id`).
+- Las vistas de **cotizaciones** y **solicitudes** (cliente y administradora, listado y detalle) incluyen
+  `pedido: { id, estado } | null`.
+
+### Errores
+
+| Caso                                                              | Respuesta                               |
+| ----------------------------------------------------------------- | --------------------------------------- |
+| Datos inválidos, fechas incoherentes, campo no permitido (precio) | 400 `VALIDACION` con `detalles[].campo` |
+| Sin token / cliente en `/admin/pedidos` / admin en `/pedidos`     | 401 / 403 / 403                         |
+| Cotización o pedido inexistente; pedido ajeno                     | 404 `NO_ENCONTRADO`                     |
+| Cotización no aceptada, ya convertida, transición no permitida    | 409 `CONFLICTO`                         |
+
+### Pendiente (fuera del alcance de la 4.2)
+
+Agenda principal y tentativa (RN-03) y avisos de cruces (Fase 5: RF-15, RF-17 a RF-19), notificaciones al cliente (Fase 6,
+RF-20), pagos y anticipo (4.4–4.7, a confirmar como RN-06) y las pantallas de la app y del panel (4.3a / 4.3b).
 
 ## Formato de errores
 

@@ -198,6 +198,7 @@ function cotizacion(horas = '2.00'): CotizacionGuardada {
     enviadaEn: null,
     respondidaEn: null,
     createdAt: AHORA,
+    pedido: null,
     materiales: [],
   };
 }
@@ -215,6 +216,7 @@ function solicitud(extra: Partial<SolicitudGuardada> = {}): SolicitudGuardada {
     updatedAt: AHORA,
     imagenes: [],
     cotizacion: null,
+    pedido: null,
     ...extra,
   };
 }
