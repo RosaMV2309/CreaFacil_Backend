@@ -9,6 +9,7 @@ import { crearCategoriasAdminRouter } from '../categorias/categorias.routes.js';
 import { crearConfiguracionPreciosAdminRouter } from '../configuracion-precios/configuracion-precios.routes.js';
 import { crearCotizacionesAdminRouter } from '../cotizaciones/cotizaciones.routes.js';
 import { crearMaterialesAdminRouter } from '../materiales/materiales.routes.js';
+import { crearPedidosAdminRouter } from '../pedidos/pedidos.routes.js';
 import { crearServiciosAdminRouter } from '../servicios/servicios.routes.js';
 import {
   crearModuloSolicitudes,
@@ -74,6 +75,7 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
         solicitudes ?? crearModuloSolicitudes(prisma, almacenamiento).servicio,
       ),
   },
+  { prefijo: '/pedidos', crearRouter: ({ prisma }) => crearPedidosAdminRouter(prisma) },
 ];
 
 export function crearAdminRouter(

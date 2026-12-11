@@ -10,6 +10,7 @@ import { crearAuthRouter } from './modules/auth/auth.routes.js';
 import { crearCatalogoRouter } from './modules/catalogo/catalogo.routes.js';
 import { crearCotizacionesRouter } from './modules/cotizaciones/cotizaciones.routes.js';
 import { crearHealthRouter } from './modules/health/health.routes.js';
+import { crearPedidosRouter } from './modules/pedidos/pedidos.routes.js';
 import {
   crearArchivosPrivadosRouter,
   crearModuloSolicitudes,
@@ -88,6 +89,8 @@ export function crearRouterApi(
   });
   router.use('/solicitudes', crearSolicitudesRouter(solicitudes, tokens));
   router.use('/archivos', crearArchivosPrivadosRouter(solicitudes.servicio));
+  // Pedidos (4.2, RF-14): el cliente consulta los suyos; la administradora los gestiona en /admin/pedidos.
+  router.use('/pedidos', crearPedidosRouter(dependencias.prisma, tokens));
 
   // Rutas de la administradora: el grupo aplica auth + requireRole('ADMIN') a TODO /admin
   // (RF-02, RNF-03). Las secciones nuevas se registran en MODULOS_ADMIN, nunca aquí.
