@@ -5417,6 +5417,1022 @@
       ]
     },
     {
+      "name": "Solicitudes",
+      "description": "Fase 4 · 4.1 (RF-10, RF-11, RF-14, RF-21, RN-01, RN-05). Usa el cliente, el servicio cotizable y el servicio por WhatsApp de la carpeta «Cotizaciones» (datos [newman]); la limpieza borra las solicitudes y sus imágenes privadas.",
+      "item": [
+        {
+          "name": "Crear sin sesión (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioWhatsapp}}\",\n  \"descripcion\": \"Mural de prueba sin sesión\",\n  \"fechaDeseada\": \"2030-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crear con cotización y 2 imágenes (201, PENDIENTE)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Fecha deseada: dentro de 10 días (la API exige como mínimo mañana, en la zona de Ecuador).",
+                  "pm.collectionVariables.set('fechaDeseadaSolicitud', new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const s = pm.response.json();",
+                  "pm.collectionVariables.set('idSolicitud', s.id);",
+                  "pm.collectionVariables.set('idCotizacionSolicitud', s.cotizacion.id);",
+                  "pm.collectionVariables.set('idImagenSolicitud', s.imagenes[0].id);",
+                  "pm.collectionVariables.set('urlImagenSolicitud', s.imagenes[0].url);",
+                  "pm.test('PENDIENTE con la fecha deseada y la cotización estimada enlazada (RN-01)', function () {",
+                  "    pm.expect(s.estado).to.eql('PENDIENTE');",
+                  "    pm.expect(s.fechaDeseada).to.eql(pm.collectionVariables.get('fechaDeseadaSolicitud'));",
+                  "    pm.expect(s.origenCotizacion).to.eql('CALCULADA');",
+                  "    pm.expect(s.cotizacion.estado).to.eql('PENDIENTE');",
+                  "    pm.expect(s.cotizacion.esEstimada).to.be.true;",
+                  "    pm.expect(s.cotizacion.valorEstimado).to.eql(pm.collectionVariables.get('valorEsperadoCotiz'));",
+                  "    pm.expect(s.cotizacion).to.not.have.property('desglose');",
+                  "});",
+                  "pm.test('2 imágenes privadas con enlace temporal (nunca /uploads)', function () {",
+                  "    pm.expect(s.totalImagenes).to.eql(2);",
+                  "    s.imagenes.forEach(function (imagen, i) {",
+                  "        pm.expect(imagen.orden).to.eql(i);",
+                  "        pm.expect(imagen.url).to.match(/\\/api\\/v1\\/archivos\\/solicitudes\\/[0-9a-f-]{36}\\?caduca=\\d+&firma=[\\w-]{43}$|^https:\\/\\//);",
+                  "        pm.expect(imagen.url).to.not.include('/uploads/');",
+                  "        pm.expect(Date.parse(imagen.caducaEn)).to.be.above(Date.now());",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes"]
+            },
+            "description": "POST /api/v1/solicitudes (RF-10), `multipart/form-data`: servicioId, descripcion (10–2000), fechaDeseada (AAAA-MM-DD, desde mañana), datos de cotización opcionales (complejidad, cantidad, anchoCm, altoCm, materialIds) e imágenes en el campo **imagenes** (máx. 5). Crea en UNA transacción la cotización estimada y la solicitud. Las imágenes son PRIVADAS: se devuelven como enlace temporal.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "servicioId",
+                  "value": "{{idServicioCotiz}}",
+                  "type": "text"
+                },
+                {
+                  "key": "descripcion",
+                  "value": "Piñata de unicornio con arcoíris y nombre",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaDeseada",
+                  "value": "{{fechaDeseadaSolicitud}}",
+                  "type": "text"
+                },
+                {
+                  "key": "complejidad",
+                  "value": "MEDIA",
+                  "type": "text"
+                },
+                {
+                  "key": "cantidad",
+                  "value": "2",
+                  "type": "text"
+                },
+                {
+                  "key": "anchoCm",
+                  "value": "60",
+                  "type": "text"
+                },
+                {
+                  "key": "altoCm",
+                  "value": "40.5",
+                  "type": "text"
+                },
+                {
+                  "key": "imagenes",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-prueba.png",
+                  "description": "Imagen de referencia JPG, PNG o WebP (hasta 5, cada una hasta FOTO_MAX_MB). En Postman: elige un archivo de tu PC."
+                },
+                {
+                  "key": "imagenes",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-prueba.png",
+                  "description": "Imagen de referencia JPG, PNG o WebP (hasta 5, cada una hasta FOTO_MAX_MB). En Postman: elige un archivo de tu PC."
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Descargar la imagen con su enlace temporal (200, image/jpeg)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('imagen JPEG procesada, privada y sin caché compartida', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.eql('image/jpeg');",
+                  "    pm.expect(pm.response.headers.get('Cache-Control')).to.match(/^private, max-age=\\d+$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{urlImagenSolicitud}}",
+            "description": "El enlace firmado caduca (CLOUDINARY_URL_FIRMADA_SEGUNDOS, 300 s por defecto). No necesita token: la firma la genera la API solo para el cliente dueño y la administradora."
+          },
+          "response": []
+        },
+        {
+          "name": "Enlace con la firma alterada (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('PROHIBIDO', function () { pm.expect(pm.response.json().error.codigo).to.eql('PROHIBIDO'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/archivos/solicitudes/{{idImagenSolicitud}}?caduca=4102444800&firma=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "host": ["{{baseUrl}}"],
+              "path": ["archivos", "solicitudes", "{{idImagenSolicitud}}"],
+              "query": [
+                {
+                  "key": "caduca",
+                  "value": "4102444800"
+                },
+                {
+                  "key": "firma",
+                  "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crear con un archivo que no es una imagen (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('error en imagenes.0', function () { pm.expect(pm.response.json().error.detalles[0].campo).to.eql('imagenes.0'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "servicioId",
+                  "value": "{{idServicioWhatsapp}}",
+                  "type": "text"
+                },
+                {
+                  "key": "descripcion",
+                  "value": "Mural con una referencia que no es imagen",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaDeseada",
+                  "value": "{{fechaDeseadaSolicitud}}",
+                  "type": "text"
+                },
+                {
+                  "key": "imagenes",
+                  "type": "file",
+                  "src": "postman/fixtures/no-es-imagen.png",
+                  "description": "Imagen de referencia JPG, PNG o WebP (hasta 5, cada una hasta FOTO_MAX_MB). En Postman: elige un archivo de tu PC."
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crear con una fecha pasada (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('error en fechaDeseada', function () { pm.expect(pm.response.json().error.detalles[0].campo).to.eql('fechaDeseada'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioWhatsapp}}\",\n  \"descripcion\": \"Mural para una fecha pasada\",\n  \"fechaDeseada\": \"2020-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Pedir cotización de un servicio por WhatsApp (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "pm.test('NO_COTIZABLE', function () { pm.expect(pm.response.json().error.codigo).to.eql('NO_COTIZABLE'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioWhatsapp}}\",\n  \"descripcion\": \"Mural de selva grande\",\n  \"fechaDeseada\": \"{{fechaDeseadaSolicitud}}\",\n  \"complejidad\": \"MEDIA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Crear sin cotización en un servicio por WhatsApp (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const s = pm.response.json();",
+                  "pm.collectionVariables.set('idSolicitudWhatsapp', s.id);",
+                  "pm.test('PENDIENTE y sin cotización', function () {",
+                  "    pm.expect(s.estado).to.eql('PENDIENTE');",
+                  "    pm.expect(s.cotizacion).to.eql(null);",
+                  "    pm.expect(s.imagenes).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes"]
+            },
+            "description": "Servicio no cotizable: se registra solo la solicitud (JSON, sin imágenes). La administradora la responde con precio.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioWhatsapp}}\",\n  \"descripcion\": \"Mural de selva para la habitación\",\n  \"fechaDeseada\": \"{{fechaDeseadaSolicitud}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver una solicitud ajena (404, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtroCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/{{idSolicitud}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes", "{{idSolicitud}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Listar mis solicitudes (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const lista = pm.response.json();",
+                  "pm.test('incluye las dos solicitudes, sin enlaces de imágenes en el listado', function () {",
+                  "    const ids = lista.datos.map(function (s) { return s.id; });",
+                  "    pm.expect(ids).to.include(pm.collectionVariables.get('idSolicitud'));",
+                  "    pm.expect(ids).to.include(pm.collectionVariables.get('idSolicitudWhatsapp'));",
+                  "    pm.expect(lista.datos[0]).to.not.have.property('imagenes');",
+                  "    pm.expect(lista.paginacion.pagina).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes?pagina=1&porPagina=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes"],
+              "query": [
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel con el token del cliente (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "solicitudes"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: listar las pendientes (200, RF-21)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const lista = pm.response.json();",
+                  "const s = lista.datos.find(function (x) { return x.id === pm.collectionVariables.get('idSolicitud'); });",
+                  "pm.test('todas PENDIENTE; la del cliente con sus datos, el servicio y el resumen de la cotización', function () {",
+                  "    lista.datos.forEach(function (x) { pm.expect(x.estado).to.eql('PENDIENTE'); });",
+                  "    pm.expect(s.cliente.email).to.eql(pm.collectionVariables.get('emailCliente'));",
+                  "    pm.expect(s.servicio.id).to.eql(pm.collectionVariables.get('idServicioCotiz'));",
+                  "    pm.expect(s.totalImagenes).to.eql(2);",
+                  "    pm.expect(s.cotizacion.estado).to.eql('PENDIENTE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/solicitudes?estado=PENDIENTE&pagina=1&porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "solicitudes"],
+              "query": [
+                {
+                  "key": "estado",
+                  "value": "PENDIENTE"
+                },
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: ver el detalle con desglose e imágenes (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const s = pm.response.json();",
+                  "pm.test('cotización con desglose y 2 enlaces temporales', function () {",
+                  "    pm.expect(s.cotizacion).to.have.property('desglose');",
+                  "    pm.expect(s.imagenes.length).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/solicitudes/{{idSolicitud}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "solicitudes", "{{idSolicitud}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: enviar la cotización de la solicitud (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacionSolicitud}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacionSolicitud}}", "enviar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": 80,\n  \"observacionesAdmin\": \"Incluye el nombre en letras doradas\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "La solicitud refleja ENVIADA (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('ENVIADA con el precio final', function () {",
+                  "    pm.expect(pm.response.json().estado).to.eql('ENVIADA');",
+                  "    pm.expect(pm.response.json().cotizacion.precioFinal).to.eql('80.00');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/{{idSolicitud}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes", "{{idSolicitud}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Aceptar la cotización de la solicitud (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacionSolicitud}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacionSolicitud}}", "aceptar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "La solicitud queda ACEPTADA (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('ACEPTADA', function () { pm.expect(pm.response.json().estado).to.eql('ACEPTADA'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/{{idSolicitud}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes", "{{idSolicitud}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: responder con precio la solicitud sin cotización (200, RF-11)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const s = pm.response.json();",
+                  "pm.collectionVariables.set('idCotizacionWhatsapp', s.cotizacion.id);",
+                  "pm.test('ENVIADA con cotización MANUAL y precio confirmado (RN-01)', function () {",
+                  "    pm.expect(s.estado).to.eql('ENVIADA');",
+                  "    pm.expect(s.origenCotizacion).to.eql('MANUAL');",
+                  "    pm.expect(s.cotizacion.esEstimada).to.be.false;",
+                  "    pm.expect(s.cotizacion.precioFinal).to.eql('150.00');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/solicitudes/{{idSolicitudWhatsapp}}/responder",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "solicitudes", "{{idSolicitudWhatsapp}}", "responder"]
+            },
+            "description": "PATCH /api/v1/admin/solicitudes/:id/responder {precioFinal, observacionesAdmin?, complejidad? (MEDIA)}: crea una cotización ENVIADA con el precio confirmado (esEstimada false) y la enlaza a la solicitud.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": \"150.00\",\n  \"observacionesAdmin\": \"Incluye pintura y barniz\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: responder otra vez (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/solicitudes/{{idSolicitudWhatsapp}}/responder",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "solicitudes", "{{idSolicitudWhatsapp}}", "responder"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": 99\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rechazar la cotización de la solicitud por WhatsApp (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacionWhatsapp}}/rechazar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacionWhatsapp}}", "rechazar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "La solicitud por WhatsApp queda RECHAZADA (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('RECHAZADA', function () { pm.expect(pm.response.json().estado).to.eql('RECHAZADA'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes/{{idSolicitudWhatsapp}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes", "{{idSolicitudWhatsapp}}"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Errores",
       "description": "Contrato de errores de la API: siempre JSON con `{ error: { codigo, mensaje, detalles? } }` y el código HTTP correcto (RNF-02). Los 401 de autenticación están en la carpeta Autenticación; los 403 por rol llegarán en la subfase 1.2 (RF-02).",
       "item": [
@@ -5830,6 +6846,34 @@
     },
     {
       "key": "tokenOtroCliente",
+      "value": ""
+    },
+    {
+      "key": "fechaDeseadaSolicitud",
+      "value": ""
+    },
+    {
+      "key": "idSolicitud",
+      "value": ""
+    },
+    {
+      "key": "idCotizacionSolicitud",
+      "value": ""
+    },
+    {
+      "key": "idImagenSolicitud",
+      "value": ""
+    },
+    {
+      "key": "urlImagenSolicitud",
+      "value": ""
+    },
+    {
+      "key": "idSolicitudWhatsapp",
+      "value": ""
+    },
+    {
+      "key": "idCotizacionWhatsapp",
       "value": ""
     }
   ]

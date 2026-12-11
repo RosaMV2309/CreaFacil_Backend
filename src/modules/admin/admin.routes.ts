@@ -10,6 +10,11 @@ import { crearConfiguracionPreciosAdminRouter } from '../configuracion-precios/c
 import { crearCotizacionesAdminRouter } from '../cotizaciones/cotizaciones.routes.js';
 import { crearMaterialesAdminRouter } from '../materiales/materiales.routes.js';
 import { crearServiciosAdminRouter } from '../servicios/servicios.routes.js';
+import {
+  crearModuloSolicitudes,
+  crearSolicitudesAdminRouter,
+} from '../solicitudes/solicitudes.routes.js';
+import type { SolicitudesService } from '../solicitudes/solicitudes.service.js';
 import { crearClientesAdminRouter } from '../usuarios/usuarios.routes.js';
 
 /**
@@ -36,6 +41,8 @@ export interface DependenciasAdmin {
   readonly almacenamiento: AlmacenamientoArchivos;
   /** Tamaño máximo de una foto recibida, en bytes (FOTO_MAX_MB). 10 MB si no se indica. */
   readonly fotoMaxBytes?: number;
+  /** Servicio de solicitudes ya configurado (4.1). Si no se indica, uno con valores por defecto. */
+  readonly solicitudes?: SolicitudesService;
 }
 
 /** Una sección del panel de la administradora montada bajo `/api/v1/admin`. */
@@ -60,6 +67,13 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
     crearRouter: ({ prisma }) => crearConfiguracionPreciosAdminRouter(prisma),
   },
   { prefijo: '/cotizaciones', crearRouter: ({ prisma }) => crearCotizacionesAdminRouter(prisma) },
+  {
+    prefijo: '/solicitudes',
+    crearRouter: ({ prisma, almacenamiento, solicitudes }) =>
+      crearSolicitudesAdminRouter(
+        solicitudes ?? crearModuloSolicitudes(prisma, almacenamiento).servicio,
+      ),
+  },
 ];
 
 export function crearAdminRouter(

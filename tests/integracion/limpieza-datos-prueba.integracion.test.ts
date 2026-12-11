@@ -14,6 +14,7 @@ import {
   limpiarDatosPrueba,
 } from '../../scripts/limpieza-datos-prueba.js';
 import { crearClientePrisma } from '../../src/shared/database/prisma.js';
+import { crearAlmacenamientoMemoria } from '../helpers.js';
 import { crearPrismaDePrueba } from './base-datos.js';
 
 const HASH = 'x'.repeat(60);
@@ -207,6 +208,39 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
   afterAll(async () => {
     await borrarDatosDelArchivo();
     await prisma.$disconnect();
+  });
+
+  it('borra también los ARCHIVOS privados de las imágenes de sus solicitudes (4.1)', async () => {
+    const almacenamiento = crearAlmacenamientoMemoria();
+    const privadaNewman = 'privado:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b.jpg';
+    const privadaMaria = 'privado:7a1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b.jpg';
+    almacenamiento.archivos.set(privadaNewman, Buffer.from('n'));
+    almacenamiento.archivos.set(privadaMaria, Buffer.from('m'));
+    const solicitudNewman = await prisma.solicitud.findFirstOrThrow({
+      where: { clienteId: id(NEWMAN[0] ?? '') },
+    });
+    const solicitudMaria = await prisma.solicitud.findFirstOrThrow({
+      where: { clienteId: id('maria@limpieza.creafacil.test') },
+    });
+    await prisma.imagenSolicitud.create({
+      data: { solicitudId: solicitudNewman.id, url: privadaNewman, orden: 1 },
+    });
+    await prisma.imagenSolicitud.create({
+      data: { solicitudId: solicitudMaria.id, url: privadaMaria, orden: 1 },
+    });
+
+    const resultado = await limpiarDatosPrueba(
+      prisma,
+      { simular: false, incluirAntiguos: false },
+      'development',
+      almacenamiento,
+    );
+    // Solo la privada de la solicitud de newman (la URL externa no es un archivo nuestro).
+    expect(resultado.borrados.archivos).toBe(1);
+    expect([...almacenamiento.archivos.keys()]).toEqual([privadaMaria]);
+    await expect(
+      prisma.imagenSolicitud.count({ where: { solicitudId: solicitudMaria.id } }),
+    ).resolves.toBe(2);
   });
 
   it('borra solo los clientes de newman y sus datos relacionados', async () => {

@@ -28,6 +28,10 @@ export const LOGIN_MAX_INTENTOS_EN_PRUEBAS = 1000;
 export const COTIZACION_CALCULO_MAX_POR_DEFECTO = 30;
 export const COTIZACION_CALCULO_MAX_EN_PRUEBAS = 100_000;
 
+/** Solicitudes (4.1): antelación mínima de la fecha deseada y máximo de imágenes. */
+export const SOLICITUD_MIN_DIAS_POR_DEFECTO = 1;
+export const SOLICITUD_MAX_IMAGENES_POR_DEFECTO = 5;
+
 /** Carpeta local (relativa a la de arranque o absoluta). */
 const carpetaLocal = (nombre: string) =>
   z
@@ -208,6 +212,22 @@ const esquemaEnv = z
       .min(1, 'FOTO_MAX_MB debe ser al menos 1')
       .max(50, 'FOTO_MAX_MB no puede superar 50')
       .default(FOTO_MAX_MB_POR_DEFECTO),
+    /**
+     * Solicitudes (4.1, RF-10): días mínimos de antelación de la fecha deseada (1 = desde mañana)
+     * y máximo de imágenes de referencia por solicitud (cada una hasta FOTO_MAX_MB).
+     */
+    SOLICITUD_MIN_DIAS: z.coerce
+      .number({ error: 'SOLICITUD_MIN_DIAS debe ser un número entero de días' })
+      .int('SOLICITUD_MIN_DIAS debe ser un número entero de días')
+      .min(1, 'SOLICITUD_MIN_DIAS debe ser al menos 1 (la fecha deseada no puede ser hoy)')
+      .max(365, 'SOLICITUD_MIN_DIAS no puede superar 365')
+      .default(SOLICITUD_MIN_DIAS_POR_DEFECTO),
+    SOLICITUD_MAX_IMAGENES: z.coerce
+      .number({ error: 'SOLICITUD_MAX_IMAGENES debe ser un número entero' })
+      .int('SOLICITUD_MAX_IMAGENES debe ser un número entero')
+      .min(1, 'SOLICITUD_MAX_IMAGENES debe ser al menos 1')
+      .max(10, 'SOLICITUD_MAX_IMAGENES no puede superar 10')
+      .default(SOLICITUD_MAX_IMAGENES_POR_DEFECTO),
     ...camposAlmacenamiento,
   })
   .superRefine(comprobarAlmacenamiento)

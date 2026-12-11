@@ -76,7 +76,7 @@ export interface RecuentoBorrado {
   servicios: number;
   /** Registros de fotos de los servicios de prueba. */
   fotos: number;
-  /** Archivos de esas fotos borrados del almacenamiento. */
+  /** Archivos borrados del almacenamiento: fotos de los servicios e imágenes de las solicitudes. */
   archivos: number;
   categorias: number;
   materiales: number;
@@ -227,7 +227,8 @@ async function buscarCatalogoDePrueba(prisma: PrismaClient): Promise<CatalogoDeP
 
 /**
  * Borra los clientes de prueba y sus datos (cascada explícita, en una transacción).
- * Orden: historial de sus pedidos → pedidos → solicitudes (sus imágenes caen en cascada) →
+ * Orden: historial de sus pedidos → pedidos → solicitudes (sus imágenes caen en cascada; sus
+ * ARCHIVOS privados se borran después de confirmar) →
  * cotizaciones (sus detalles caen en cascada) → usuarios (notificaciones y dispositivos FCM caen
  * en cascada en la BD). Solo se tocan filas cuyo cliente es uno de los usuarios de prueba: si un
  * dato ajeno los referencia, la restricción de la BD hace fallar la transacción y no se borra nada.
@@ -246,6 +247,11 @@ async function borrarDatosPrueba(
       where: { pedido: { clienteId: { in: ids } } },
     });
     const pedidos = await tx.pedido.deleteMany({ where: { clienteId: { in: ids } } });
+    // 4.1: las imágenes de sus solicitudes son archivos PRIVADOS; su referencia está en `url`.
+    const imagenesSolicitudes = await tx.imagenSolicitud.findMany({
+      where: { solicitud: { clienteId: { in: ids } } },
+      select: { url: true },
+    });
     const solicitudes = await tx.solicitud.deleteMany({ where: { clienteId: { in: ids } } });
     const cotizaciones = await tx.cotizacion.deleteMany({ where: { clienteId: { in: ids } } });
     const usuarios = await tx.usuario.deleteMany({ where: { id: { in: ids }, rol: 'CLIENTE' } });
@@ -303,7 +309,13 @@ async function borrarDatosPrueba(
         categorias: categorias.count,
         materiales: materiales.count,
       },
-      claves: fotosServicios.flatMap((foto) => (foto.clave === null ? [] : [foto.clave])),
+      claves: [
+        ...fotosServicios.flatMap((foto) => (foto.clave === null ? [] : [foto.clave])),
+        // Solo referencias del almacenamiento (una URL externa no es un archivo nuestro).
+        ...imagenesSolicitudes.flatMap((imagen) =>
+          /^https?:\/\//i.test(imagen.url) ? [] : [imagen.url],
+        ),
+      ],
     };
   });
 }
@@ -313,7 +325,8 @@ export type BorradorArchivos = Pick<AlmacenamientoArchivos, 'eliminar'>;
 
 /**
  * Limpia los datos de prueba. Comprueba el entorno ANTES de tocar la base de datos.
- * Con `almacenamiento`, borra también los archivos de las fotos de los servicios de prueba.
+ * Con `almacenamiento`, borra también los archivos de las fotos de los servicios de prueba y los
+ * archivos privados de las imágenes de las solicitudes de los clientes de prueba (4.1).
  */
 export async function limpiarDatosPrueba(
   prisma: PrismaClient,

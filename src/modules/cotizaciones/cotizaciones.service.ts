@@ -7,6 +7,7 @@ import type {
   ConfiguracionVigente,
   CotizacionesRepository,
   CotizacionGuardada,
+  NuevaCotizacion,
 } from './cotizaciones.repository.js';
 import type {
   DatosCalculo,
@@ -113,6 +114,11 @@ export interface CotizacionAdminDetalle extends CotizacionAdminResumen {
 
 export interface CotizacionesService {
   calcular(datos: DatosCalculo): Promise<ResultadoCalculoPublico>;
+  /**
+   * Calcula y arma una cotización nueva SIN guardarla (404 servicio, 422 no cotizable, 400
+   * materiales). La usa `crear` y la solicitud con cotización (4.1), que la guarda en su transacción.
+   */
+  preparar(clienteId: string, datos: DatosCrear): Promise<NuevaCotizacion>;
   crear(clienteId: string, datos: DatosCrear): Promise<CotizacionCliente>;
   listarDelCliente(clienteId: string, filtro: FiltroListado): Promise<Paginado<CotizacionCliente>>;
   obtenerDelCliente(clienteId: string, id: string): Promise<CotizacionCliente>;
@@ -265,31 +271,37 @@ export function crearCotizacionesService(repositorio: CotizacionesRepository): C
     return aVistaCliente(cotizacion);
   }
 
+  async function preparar(clienteId: string, datos: DatosCrear): Promise<NuevaCotizacion> {
+    const { resultado, configuracion } = await calcularConReceta(datos);
+    return {
+      clienteId,
+      servicioId: datos.servicioId,
+      configuracionPreciosId: configuracion.id,
+      anchoCm: datos.anchoCm ?? null,
+      altoCm: datos.altoCm ?? null,
+      cantidad: datos.cantidad,
+      detallesDiseno: datos.detallesDiseno,
+      complejidad: datos.complejidad,
+      horasManoObra: resultado.horasManoObra,
+      costoManoObraHora: resultado.costoManoObraHora,
+      factorComplejidad: resultado.factorComplejidad,
+      subtotalMateriales: resultado.subtotalMateriales,
+      costoManoObra: resultado.costoManoObra,
+      valorEstimado: resultado.valorEstimado,
+      materiales: resultado.materiales,
+    };
+  }
+
   return {
     calcular: async (datos) => {
       const { resultado } = await calcularConReceta(datos);
       return { valorEstimado: resultado.valorEstimado, esEstimada: true };
     },
 
+    preparar,
+
     crear: async (clienteId, datos) => {
-      const { resultado, configuracion } = await calcularConReceta(datos);
-      const id = await repositorio.crear({
-        clienteId,
-        servicioId: datos.servicioId,
-        configuracionPreciosId: configuracion.id,
-        anchoCm: datos.anchoCm ?? null,
-        altoCm: datos.altoCm ?? null,
-        cantidad: datos.cantidad,
-        detallesDiseno: datos.detallesDiseno,
-        complejidad: datos.complejidad,
-        horasManoObra: resultado.horasManoObra,
-        costoManoObraHora: resultado.costoManoObraHora,
-        factorComplejidad: resultado.factorComplejidad,
-        subtotalMateriales: resultado.subtotalMateriales,
-        costoManoObra: resultado.costoManoObra,
-        valorEstimado: resultado.valorEstimado,
-        materiales: resultado.materiales,
-      });
+      const id = await repositorio.crear(await preparar(clienteId, datos));
       return aVistaCliente(await obtenerOFallar(id, clienteId));
     },
 

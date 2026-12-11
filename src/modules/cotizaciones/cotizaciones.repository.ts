@@ -109,7 +109,8 @@ export interface CotizacionesRepository {
   cambiarEstado(cambio: CambioEstado): Promise<boolean>;
 }
 
-const SELECCION = {
+/** Selección de una cotización con todo lo que necesitan sus vistas (la reutiliza solicitudes). */
+export const SELECCION_COTIZACION = {
   id: true,
   clienteId: true,
   cliente: { select: { id: true, nombre: true, email: true } },
@@ -145,7 +146,7 @@ const SELECCION = {
   },
 } as const;
 
-interface FilaCotizacion {
+export interface FilaCotizacion {
   id: string;
   clienteId: string;
   cliente: { id: string; nombre: string; email: string };
@@ -217,6 +218,27 @@ export function mapearCotizacion(fila: FilaCotizacion): CotizacionGuardada {
   };
 }
 
+/**
+ * Datos de Prisma para crear una cotización PENDIENTE y estimada con sus líneas de materiales
+ * (RN-01, RN-02). Lo usan `crear` y la creación de una solicitud con cotización (4.1), que la
+ * guarda dentro de su propia transacción.
+ */
+export function datosNuevaCotizacion({ materiales, ...datos }: NuevaCotizacion) {
+  return {
+    ...datos,
+    estado: 'PENDIENTE' as const,
+    esEstimada: true,
+    materiales: {
+      create: materiales.map((linea) => ({
+        materialId: linea.materialId,
+        cantidad: linea.cantidad,
+        precioUnitario: linea.precioUnitario,
+        subtotal: linea.subtotal,
+      })),
+    },
+  };
+}
+
 export function crearCotizacionesRepository(prisma: PrismaClient): CotizacionesRepository {
   return {
     obtenerServicioParaCotizar: async (servicioId) => {
@@ -284,22 +306,10 @@ export function crearCotizacionesRepository(prisma: PrismaClient): CotizacionesR
       };
     },
 
-    crear: async ({ materiales, ...datos }) => {
+    crear: async (nueva) => {
       // Una sola sentencia anidada: Prisma la ejecuta en una transacción (todo o nada).
       const creada = await prisma.cotizacion.create({
-        data: {
-          ...datos,
-          estado: 'PENDIENTE',
-          esEstimada: true,
-          materiales: {
-            create: materiales.map((linea) => ({
-              materialId: linea.materialId,
-              cantidad: linea.cantidad,
-              precioUnitario: linea.precioUnitario,
-              subtotal: linea.subtotal,
-            })),
-          },
-        },
+        data: datosNuevaCotizacion(nueva),
         select: { id: true },
       });
       return creada.id;
@@ -313,7 +323,7 @@ export function crearCotizacionesRepository(prisma: PrismaClient): CotizacionesR
       const [filas, total] = await prisma.$transaction([
         prisma.cotizacion.findMany({
           where,
-          select: SELECCION,
+          select: SELECCION_COTIZACION,
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           skip: (pagina - 1) * porPagina,
           take: porPagina,
@@ -326,19 +336,28 @@ export function crearCotizacionesRepository(prisma: PrismaClient): CotizacionesR
     obtener: async (id, clienteId) => {
       const fila = await prisma.cotizacion.findFirst({
         where: { id, ...(clienteId === null ? {} : { clienteId }) },
-        select: SELECCION,
+        select: SELECCION_COTIZACION,
       });
       return fila ? mapearCotizacion(fila) : null;
     },
 
-    cambiarEstado: async ({ id, desde, clienteId, datos }) => {
-      // updateMany con el estado de origen en el WHERE: si dos peticiones llegan a la vez, solo una
-      // encuentra la cotización en `desde` y la otra no cambia nada (sin carreras).
-      const { count } = await prisma.cotizacion.updateMany({
-        where: { id, estado: desde, ...(clienteId === undefined ? {} : { clienteId }) },
-        data: datos,
-      });
-      return count === 1;
-    },
+    cambiarEstado: ({ id, desde, clienteId, datos }) =>
+      prisma.$transaction(async (tx) => {
+        // updateMany con el estado de origen en el WHERE: si dos peticiones llegan a la vez, solo una
+        // encuentra la cotización en `desde` y la otra no cambia nada (sin carreras).
+        const { count } = await tx.cotizacion.updateMany({
+          where: { id, estado: desde, ...(clienteId === undefined ? {} : { clienteId }) },
+          data: datos,
+        });
+        if (count !== 1) {
+          return false;
+        }
+        // 4.1 (RF-10, RF-21): la solicitud enlazada refleja el MISMO estado, en la misma transacción.
+        await tx.solicitud.updateMany({
+          where: { cotizacionId: id },
+          data: { estado: datos.estado },
+        });
+        return true;
+      }),
   };
 }
