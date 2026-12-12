@@ -9,6 +9,13 @@ import { crearCategoriasAdminRouter } from '../categorias/categorias.routes.js';
 import { crearConfiguracionPreciosAdminRouter } from '../configuracion-precios/configuracion-precios.routes.js';
 import { crearCotizacionesAdminRouter } from '../cotizaciones/cotizaciones.routes.js';
 import { crearMaterialesAdminRouter } from '../materiales/materiales.routes.js';
+import {
+  crearConfiguracionPagosAdminRouter,
+  crearModuloPagos,
+  crearPagosAdminRouter,
+  crearPagosDePedidoAdminRouter,
+} from '../pagos/pagos.routes.js';
+import type { PagosService } from '../pagos/pagos.service.js';
 import { crearPedidosAdminRouter } from '../pedidos/pedidos.routes.js';
 import { crearServiciosAdminRouter } from '../servicios/servicios.routes.js';
 import {
@@ -44,7 +51,13 @@ export interface DependenciasAdmin {
   readonly fotoMaxBytes?: number;
   /** Servicio de solicitudes ya configurado (4.1). Si no se indica, uno con valores por defecto. */
   readonly solicitudes?: SolicitudesService;
+  /** Servicio de pagos ya configurado (4.4). Si no se indica, uno con valores por defecto. */
+  readonly pagos?: PagosService;
 }
+
+/** Servicio de pagos de las dependencias, o uno por defecto (pruebas del grupo /admin). */
+const servicioPagos = ({ pagos, prisma, almacenamiento }: DependenciasAdmin): PagosService =>
+  pagos ?? crearModuloPagos(prisma, almacenamiento).servicio;
 
 /** Una sección del panel de la administradora montada bajo `/api/v1/admin`. */
 export interface ModuloAdmin {
@@ -76,6 +89,19 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
       ),
   },
   { prefijo: '/pedidos', crearRouter: ({ prisma }) => crearPedidosAdminRouter(prisma) },
+  // Pagos (4.4–4.5, borrador DERCAS v1.1).
+  {
+    prefijo: '/pedidos',
+    crearRouter: (dependencias) => crearPagosDePedidoAdminRouter(servicioPagos(dependencias)),
+  },
+  {
+    prefijo: '/configuracion-pagos',
+    crearRouter: (dependencias) => crearConfiguracionPagosAdminRouter(servicioPagos(dependencias)),
+  },
+  {
+    prefijo: '/pagos',
+    crearRouter: (dependencias) => crearPagosAdminRouter(servicioPagos(dependencias)),
+  },
 ];
 
 export function crearAdminRouter(
