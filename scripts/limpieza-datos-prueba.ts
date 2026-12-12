@@ -32,6 +32,10 @@ import {
   describirConfiguraciones,
   limpiarConfiguracionesDePrueba,
 } from './limpieza-configuracion-precios.js';
+import {
+  describirConfiguracionPagos,
+  limpiarConfiguracionPagosDePrueba,
+} from './limpieza-configuracion-pagos.js';
 
 /** Dominio reservado para los datos de prueba de newman (lo usa la colección de Postman). */
 export const DOMINIO_NEWMAN = '@newman.creafacil.test';
@@ -73,6 +77,8 @@ export interface RecuentoBorrado {
   solicitudes: number;
   pedidos: number;
   historialPedidos: number;
+  /** Pagos de los pedidos de prueba (4.4); sus comprobantes cuentan en `archivos`. */
+  pagos: number;
   servicios: number;
   /** Registros de fotos de los servicios de prueba. */
   fotos: number;
@@ -104,7 +110,8 @@ export const AYUDA = [
   '',
   `Borra los clientes de prueba de newman (correo *${DOMINIO_NEWMAN}) y sus datos relacionados,`,
   `y las categorías y los materiales de prueba (nombre que empieza por «${PREFIJO_CATALOGO_NEWMAN}»),`,
-  'y las versiones de prueba de la configuración de precios (tarifa 9876.54 y factores 4.97/4.98/4.99).',
+  'y las versiones de prueba de la configuración de precios (tarifa 9876.54 y factores 4.97/4.98/4.99),',
+  'los pagos y comprobantes de sus pedidos y la configuración de pagos ficticia (titular «[newman] …»).',
   '  --simular           Muestra lo que se borraría sin borrar nada.',
   `  --incluir-antiguos  Incluye también los antiguos ${PREFIJO_ANTIGUO}<marca>${DOMINIO_ANTIGUO}.`,
   '  --ayuda             Muestra esta ayuda.',
@@ -158,6 +165,7 @@ const SIN_BORRADOS: RecuentoBorrado = {
   solicitudes: 0,
   pedidos: 0,
   historialPedidos: 0,
+  pagos: 0,
   servicios: 0,
   fotos: 0,
   archivos: 0,
@@ -243,6 +251,13 @@ async function borrarDatosPrueba(
   }: { idsServicios: string[]; idsCategorias: string[]; idsMateriales: string[] },
 ): Promise<{ borrados: Omit<RecuentoBorrado, 'archivos'>; claves: string[] }> {
   return prisma.$transaction(async (tx) => {
+    // 4.4: los pagos de sus pedidos van ANTES que los pedidos; sus comprobantes son archivos
+    // PRIVADOS que se borran después de confirmar la transacción.
+    const comprobantes = await tx.pago.findMany({
+      where: { pedido: { clienteId: { in: ids } }, claveComprobante: { not: null } },
+      select: { claveComprobante: true },
+    });
+    const pagos = await tx.pago.deleteMany({ where: { pedido: { clienteId: { in: ids } } } });
     const historialPedidos = await tx.historialEstadoPedido.deleteMany({
       where: { pedido: { clienteId: { in: ids } } },
     });
@@ -304,6 +319,7 @@ async function borrarDatosPrueba(
         solicitudes: solicitudes.count,
         pedidos: pedidos.count,
         historialPedidos: historialPedidos.count,
+        pagos: pagos.count,
         servicios: serviciosBorrados.count,
         fotos: fotos.count,
         categorias: categorias.count,
@@ -315,6 +331,9 @@ async function borrarDatosPrueba(
         ...imagenesSolicitudes.flatMap((imagen) =>
           /^https?:\/\//i.test(imagen.url) ? [] : [imagen.url],
         ),
+        ...comprobantes
+          .map((pago) => pago.claveComprobante)
+          .filter((clave): clave is string => clave !== null),
       ],
     };
   });
@@ -396,7 +415,8 @@ export function describirResultado(resultado: ResultadoLimpieza): string[] {
       ...resultado.avisos.map((aviso) => `Aviso: ${aviso}`),
       `Borrados: ${borrados.usuarios} usuarios, ${borrados.cotizaciones} cotizaciones, ` +
         `${borrados.solicitudes} solicitudes, ${borrados.pedidos} pedidos, ` +
-        `${borrados.historialPedidos} cambios de estado, ${borrados.servicios} servicios, ` +
+        `${borrados.historialPedidos} cambios de estado, ${borrados.pagos} pagos, ` +
+        `${borrados.servicios} servicios, ` +
         `${borrados.fotos} fotos (${borrados.archivos} archivos), ${borrados.categorias} ` +
         `categorías y ${borrados.materiales} materiales.`,
     );
@@ -457,6 +477,10 @@ export async function ejecutarCli(
       });
       const configuraciones = await limpiarConfiguracionesDePrueba(prisma, opciones.simular);
       describirConfiguraciones(configuraciones, opciones.simular).forEach((linea) => {
+        escribir(linea);
+      });
+      const pagos = await limpiarConfiguracionPagosDePrueba(prisma, opciones.simular);
+      describirConfiguracionPagos(pagos, opciones.simular).forEach((linea) => {
         escribir(linea);
       });
       return 0;
