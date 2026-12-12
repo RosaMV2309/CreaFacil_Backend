@@ -11,6 +11,7 @@ import type {
   CotizacionParaConvertir,
   EdicionPedido,
   NuevoPedido,
+  ParametrosPago,
   PedidoGuardado,
   PedidosRepository,
 } from '../src/modules/pedidos/pedidos.repository.js';
@@ -25,6 +26,8 @@ import {
 import {
   aResumenCliente,
   aVistaCliente,
+  avisosPagosAlEntregar,
+  contextoPagos,
   crearPedidosService,
   diasDelIntervalo,
   esTransicionValida,
@@ -34,6 +37,11 @@ import {
   mensajeTransicionPedido,
   resolverFechas,
 } from '../src/modules/pedidos/pedidos.service.js';
+import {
+  MENSAJE_REFERENCIA_DUPLICADA,
+  MENSAJE_SALDO_REGISTRADO,
+  MENSAJE_SIN_SALDO,
+} from '../src/modules/pagos/calculo-pagos.js';
 import { AppError } from '../src/shared/errors/index.js';
 
 // 10/12/2026 a las 10:00 en Ecuador.
@@ -278,7 +286,14 @@ function crearRepositorioFalso() {
   const creados: NuevoPedido[] = [];
   const cambios: CambioEstadoPedido[] = [];
   const ediciones: EdicionPedido[] = [];
-  const control = { carreraCrear: false, carreraEstado: false, carreraEditar: false };
+  const control = {
+    carreraCrear: false,
+    carreraEstado: false,
+    carreraEditar: false,
+    pagoDuplicado: false,
+    referenciaEnUso: false,
+    parametros: null as ParametrosPago | null,
+  };
   let siguiente = 0;
 
   const repositorio: PedidosRepository = {
@@ -312,8 +327,12 @@ function crearRepositorioFalso() {
         estado: 'PENDIENTE',
         notas: datos.notas,
         entregadoEn: null,
+        porcentajeAnticipo: datos.porcentajeAnticipo,
+        montoAnticipo: datos.montoAnticipo,
+        anticipoConfirmadoEn: datos.anticipoConfirmadoEn,
         createdAt: AHORA,
         updatedAt: AHORA,
+        pagos: [],
         historial: [
           {
             id: 'h0',
@@ -346,12 +365,22 @@ function crearRepositorioFalso() {
         if (pedido) {
           pedidos.set(cambio.id, { ...pedido, estado: 'CANCELADO' });
         }
-        return Promise.resolve(false);
+        return Promise.resolve('estado-cambiado' as const);
+      }
+      if (control.pagoDuplicado) {
+        return Promise.resolve('pago-duplicado' as const);
       }
       pedidos.set(cambio.id, {
         ...pedido,
         estado: cambio.hacia,
         entregadoEn: cambio.entregadoEn ?? pedido.entregadoEn,
+        montoAnticipo: cambio.pagoSaldo?.fijarAnticipo?.monto ?? pedido.montoAnticipo,
+        pagos: cambio.pagoSaldo
+          ? [
+              ...pedido.pagos,
+              { tipo: 'SALDO', estado: 'CONFIRMADO', monto: cambio.pagoSaldo.monto },
+            ]
+          : pedido.pagos,
         historial: [
           ...pedido.historial,
           {
@@ -364,8 +393,10 @@ function crearRepositorioFalso() {
           },
         ],
       });
-      return Promise.resolve(true);
+      return Promise.resolve('aplicado' as const);
     },
+    obtenerParametrosPago: () => Promise.resolve(control.parametros),
+    referenciaEnUso: () => Promise.resolve(control.referenciaEnUso),
     editar: (id, _finales, datos) => {
       ediciones.push(datos);
       const pedido = pedidos.get(id);
@@ -422,6 +453,9 @@ describe('servicio de pedidos', () => {
       fechaEntregaPrevista: new Date('2026-12-15T00:00:00.000Z'),
       duracionEstimadaDias: 4,
       notas: 'Recoger en el local',
+      porcentajeAnticipo: 50,
+      montoAnticipo: '7.50',
+      anticipoConfirmadoEn: null,
       usuarioId: ADMIN,
       comentario: 'Arrancamos el sábado',
     });
@@ -590,6 +624,10 @@ describe('servicio de pedidos', () => {
         'creadoEn',
         'actualizadoEn',
         'historial',
+        'pagos',
+        'ocupaAgenda',
+        'anticipoVenceEn',
+        'anticipoVencido',
       ].sort(),
     );
     expect(vista.historial[0]).toEqual({
@@ -612,15 +650,199 @@ describe('servicio de pedidos', () => {
     // Sin cotización, el servicio sale de la solicitud (o null).
     const guardado = pedidos.get(id) as PedidoGuardado;
     const sinCotizacion = { ...guardado, cotizacion: null };
-    expect(aResumenCliente(sinCotizacion).servicio).toBeNull();
+    const ctx = contextoPagos(null, AHORA);
+    expect(aResumenCliente(sinCotizacion, ctx).servicio).toBeNull();
     expect(
-      aVistaCliente({
-        ...sinCotizacion,
-        solicitud: guardado.solicitud && {
-          ...guardado.solicitud,
-          servicio: { id: SOLIC, nombre: 'Mural' },
+      aVistaCliente(
+        {
+          ...sinCotizacion,
+          solicitud: guardado.solicitud && {
+            ...guardado.solicitud,
+            servicio: { id: SOLIC, nombre: 'Mural' },
+          },
         },
-      }).servicio,
+        ctx,
+      ).servicio,
     ).toEqual({ id: SOLIC, nombre: 'Mural' });
+  });
+});
+
+describe('pedidos y pagos (v1.1)', () => {
+  async function pedidoListo(precioFinal = '15.00') {
+    const preparado = preparar();
+    preparado.cotizaciones.set(COTIZ, {
+      ...(preparado.cotizaciones.get(COTIZ) as CotizacionParaConvertir),
+      precioFinal,
+    });
+    const { id } = await preparado.servicio.crear(ADMIN, datosCrear);
+    await preparado.servicio.cambiarEstado(ADMIN, id, { estado: 'EN_PROCESO', comentario: null });
+    await preparado.servicio.cambiarEstado(ADMIN, id, { estado: 'LISTO', comentario: null });
+    return { ...preparado, id };
+  }
+
+  it('fija el anticipo al crear con el porcentaje vigente (o 50 % sin configuración)', async () => {
+    const { servicio, creados, control } = preparar();
+    control.parametros = { porcentajeAnticipo: 30, plazoAnticipoHoras: null };
+    const pedido = await servicio.crear(ADMIN, datosCrear);
+    expect(creados[0]).toMatchObject({ porcentajeAnticipo: 30, montoAnticipo: '4.50' });
+    expect(pedido.pagos).toMatchObject({
+      anticipo: '4.50',
+      saldo: '10.50',
+      porcentajeAnticipo: 30,
+    });
+    // Cambiar el porcentaje después NO altera el pedido (como RN-02).
+    control.parametros = { porcentajeAnticipo: 80, plazoAnticipoHoras: null };
+    await expect(servicio.obtenerAdmin(pedido.id)).resolves.toMatchObject({
+      pagos: { anticipo: '4.50', saldo: '10.50' },
+      ocupaAgenda: false,
+    });
+  });
+
+  it('anticipo 0.00 (precio mínimo y 1 %): se da por confirmado y ocupa la agenda', async () => {
+    const { servicio, cotizaciones, creados, control } = preparar();
+    control.parametros = { porcentajeAnticipo: 1, plazoAnticipoHoras: null };
+    cotizaciones.set(COTIZ, {
+      ...(cotizaciones.get(COTIZ) as CotizacionParaConvertir),
+      precioFinal: '0.01',
+    });
+    const pedido = await servicio.crear(ADMIN, datosCrear);
+    expect(creados[0]).toMatchObject({ montoAnticipo: '0.00', anticipoConfirmadoEn: AHORA });
+    expect(pedido).toMatchObject({
+      ocupaAgenda: true,
+      pagos: { estadoAnticipo: 'NO_APLICA', anticipoConfirmado: true },
+    });
+  });
+
+  it('ENTREGADO sin pago final: no bloquea y avisa del anticipo y del saldo pendientes', async () => {
+    const { servicio, id, cambios } = await pedidoListo();
+    const entregado = await servicio.cambiarEstado(ADMIN, id, {
+      estado: 'ENTREGADO',
+      comentario: null,
+    });
+    expect(entregado.estado).toBe('ENTREGADO');
+    expect(cambios.at(-1)?.pagoSaldo).toBeUndefined();
+    expect(entregado.avisoPagos).toEqual([
+      'El anticipo de $ 7.50 no está confirmado.',
+      'El saldo de $ 7.50 queda pendiente: regístralo cuando lo recibas.',
+    ]);
+  });
+
+  it('ENTREGADO con pago final: monto EXACTO del saldo en la misma operación', async () => {
+    const { servicio, id, cambios } = await pedidoListo('10.31');
+    const entregado = await servicio.cambiarEstado(ADMIN, id, {
+      estado: 'ENTREGADO',
+      comentario: 'Entregado en el local',
+      pagoSaldo: { metodo: 'TRANSFERENCIA', fechaPago: HOY, referencia: 'ABC123' },
+    });
+    expect(cambios.at(-1)?.pagoSaldo).toEqual({
+      metodo: 'TRANSFERENCIA',
+      monto: '5.15',
+      fechaPago: new Date(`${HOY}T00:00:00.000Z`),
+      referencia: 'ABC123',
+      registradoPorId: ADMIN,
+      revisadoEn: AHORA,
+      fijarAnticipo: null,
+    });
+    expect(entregado.pagos).toMatchObject({ saldo: '5.15', saldoPagado: true });
+    expect(entregado.avisoPagos).toEqual(['El anticipo de $ 5.16 no está confirmado.']);
+  });
+
+  it('pago final: 409 si el saldo ya está pagado, la referencia se usa o hay carrera; 400 con fecha futura', async () => {
+    const { servicio, id, control, pedidos } = await pedidoListo();
+    const pago = { metodo: 'EFECTIVO' as const, fechaPago: HOY };
+    const cuerpo = { estado: 'ENTREGADO' as const, comentario: null, pagoSaldo: pago };
+    await expect(
+      capturar(
+        servicio.cambiarEstado(ADMIN, id, {
+          ...cuerpo,
+          pagoSaldo: { ...pago, fechaPago: '2026-12-11' },
+        }),
+      ),
+    ).resolves.toMatchObject({ estado: 400, detalles: [{ campo: 'pagoSaldo.fechaPago' }] });
+
+    control.referenciaEnUso = true;
+    await expect(
+      capturar(
+        servicio.cambiarEstado(ADMIN, id, {
+          ...cuerpo,
+          pagoSaldo: { metodo: 'TRANSFERENCIA', fechaPago: HOY, referencia: 'X1234' },
+        }),
+      ),
+    ).resolves.toMatchObject({ estado: 409, message: MENSAJE_REFERENCIA_DUPLICADA });
+    control.referenciaEnUso = false;
+
+    control.pagoDuplicado = true;
+    await expect(capturar(servicio.cambiarEstado(ADMIN, id, cuerpo))).resolves.toMatchObject({
+      estado: 409,
+      message: MENSAJE_REFERENCIA_DUPLICADA,
+    });
+    const guardado = pedidos.get(id) as PedidoGuardado;
+    pedidos.set(id, {
+      ...guardado,
+      pagos: [{ tipo: 'SALDO', estado: 'CONFIRMADO', monto: '7.50' }],
+    });
+    await expect(capturar(servicio.cambiarEstado(ADMIN, id, cuerpo))).resolves.toMatchObject({
+      estado: 409,
+      message: MENSAJE_SALDO_REGISTRADO,
+    });
+    pedidos.set(id, { ...guardado, montoAnticipo: '15.00' });
+    await expect(capturar(servicio.cambiarEstado(ADMIN, id, cuerpo))).resolves.toMatchObject({
+      estado: 409,
+      message: MENSAJE_SIN_SALDO,
+    });
+  });
+
+  it('pedido anterior a los pagos (anticipo sin fijar): lo fija al registrar el saldo', async () => {
+    const { servicio, id, cambios, pedidos, control } = await pedidoListo();
+    pedidos.set(id, {
+      ...(pedidos.get(id) as PedidoGuardado),
+      montoAnticipo: null,
+      porcentajeAnticipo: null,
+    });
+    control.parametros = { porcentajeAnticipo: 40, plazoAnticipoHoras: null };
+    await servicio.cambiarEstado(ADMIN, id, {
+      estado: 'ENTREGADO',
+      comentario: null,
+      pagoSaldo: { metodo: 'EFECTIVO', fechaPago: HOY },
+    });
+    expect(cambios.at(-1)?.pagoSaldo).toMatchObject({
+      monto: '9.00',
+      fijarAnticipo: { porcentaje: 40, monto: '6.00' },
+    });
+  });
+
+  it('plazo del anticipo: solo avisa (anticipoVencido), nunca cancela', async () => {
+    const { servicio, control, repositorio } = preparar();
+    control.parametros = { porcentajeAnticipo: 50, plazoAnticipoHoras: 24 };
+    const { id } = await servicio.crear(ADMIN, datosCrear);
+    const venceEn = new Date(AHORA.getTime() + 24 * 3_600_000).toISOString();
+    await expect(servicio.obtenerAdmin(id)).resolves.toMatchObject({
+      anticipoVenceEn: venceEn,
+      anticipoVencido: false,
+    });
+    // 25 horas después, sin anticipo confirmado: vencido, pero el pedido sigue igual.
+    const despues = crearPedidosService({
+      repositorio,
+      ahora: () => new Date(AHORA.getTime() + 25 * 3_600_000),
+    });
+    await expect(despues.obtenerDelCliente(CLIENTE, id)).resolves.toMatchObject({
+      anticipoVenceEn: venceEn,
+      anticipoVencido: true,
+      estado: 'PENDIENTE',
+    });
+  });
+
+  it('avisos al entregar: vacíos si todo está pagado', () => {
+    const pagos = {
+      porcentajeAnticipo: 50,
+      anticipo: '5.00',
+      saldo: '5.00',
+      estadoAnticipo: 'CONFIRMADO' as const,
+      estadoSaldo: 'PAGADO' as const,
+      anticipoConfirmado: true,
+      saldoPagado: true,
+      totalPagado: '10.00',
+    };
+    expect(avisosPagosAlEntregar(pagos)).toEqual([]);
   });
 });

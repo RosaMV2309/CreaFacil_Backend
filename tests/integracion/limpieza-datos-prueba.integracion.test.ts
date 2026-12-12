@@ -13,6 +13,7 @@ import {
   ErrorLimpieza,
   limpiarDatosPrueba,
 } from '../../scripts/limpieza-datos-prueba.js';
+import { limpiarConfiguracionPagosDePrueba } from '../../scripts/limpieza-configuracion-pagos.js';
 import { crearClientePrisma } from '../../src/shared/database/prisma.js';
 import { crearAlmacenamientoMemoria } from '../helpers.js';
 import { crearPrismaDePrueba } from './base-datos.js';
@@ -38,6 +39,11 @@ const INTACTAS = [
 const NEWMAN = ['cliente+1@newman.creafacil.test', 'cliente+2@newman.creafacil.test'];
 const ANTIGUO = 'cliente+1700000000000@creafacil.test';
 const TODOS = [...INTACTAS.map((u) => u.email), ...NEWMAN, ANTIGUO];
+/** Comprobantes privados (4.4) de los pedidos de cada cliente. */
+const COMPROBANTES: Record<string, string> = {
+  newman: 'privado:8b1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b.jpg',
+  maria: 'privado:9c1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b.jpg',
+};
 
 describe('limpieza de los datos de prueba de newman (integración)', () => {
   const prisma = crearPrismaDePrueba();
@@ -53,6 +59,7 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
 
   async function borrarDatosDelArchivo(): Promise<void> {
     const where = { cliente: { email: { in: TODOS } } };
+    await prisma.pago.deleteMany({ where: { pedido: where } });
     await prisma.historialEstadoPedido.deleteMany({
       where: { OR: [{ pedido: where }, { usuario: { email: { in: TODOS } } }] },
     });
@@ -111,6 +118,25 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
         fechaEntregaPrevista: new Date('2026-12-05'),
         duracionEstimadaDias: 5,
         historial: { create: { estadoNuevo: 'PENDIENTE', usuarioId: clienteId } },
+      },
+    });
+    // 4.4: anticipo por transferencia con comprobante privado (se borra antes que el pedido).
+    const referencia = `REF${sufijo.toUpperCase()}`;
+    const hash = `0123456789abcdef${sufijo}`.padEnd(64, '0');
+    await prisma.pago.create({
+      data: {
+        pedidoId: pedido.id,
+        tipo: 'ANTICIPO',
+        metodo: 'TRANSFERENCIA',
+        monto: '493.83',
+        referencia,
+        referenciaVigente: referencia,
+        hashComprobante: hash,
+        hashVigente: hash,
+        tipoVigente: 'ANTICIPO',
+        claveComprobante: COMPROBANTES[sufijo] ?? null,
+        fechaPago: new Date('2026-12-01'),
+        registradoPorId: clienteId,
       },
     });
     await prisma.notificacion.create({
@@ -216,6 +242,10 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
     const privadaMaria = 'privado:7a1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b.jpg';
     almacenamiento.archivos.set(privadaNewman, Buffer.from('n'));
     almacenamiento.archivos.set(privadaMaria, Buffer.from('m'));
+    // 4.4: los comprobantes de pago privados también.
+    for (const clave of Object.values(COMPROBANTES)) {
+      almacenamiento.archivos.set(clave, Buffer.from('c'));
+    }
     const solicitudNewman = await prisma.solicitud.findFirstOrThrow({
       where: { clienteId: id(NEWMAN[0] ?? '') },
     });
@@ -235,9 +265,12 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
       'development',
       almacenamiento,
     );
-    // Solo la privada de la solicitud de newman (la URL externa no es un archivo nuestro).
-    expect(resultado.borrados.archivos).toBe(1);
-    expect([...almacenamiento.archivos.keys()]).toEqual([privadaMaria]);
+    // Solo la privada de la solicitud de newman (la URL externa no es un archivo nuestro) y el
+    // comprobante de su pago; los de María siguen.
+    expect(resultado.borrados.archivos).toBe(2);
+    expect([...almacenamiento.archivos.keys()].sort()).toEqual(
+      [privadaMaria, COMPROBANTES.maria].sort(),
+    );
     await expect(
       prisma.imagenSolicitud.count({ where: { solicitudId: solicitudMaria.id } }),
     ).resolves.toBe(2);
@@ -261,6 +294,7 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
       solicitudes: 1,
       pedidos: 1,
       historialPedidos: 1,
+      pagos: 1,
       servicios: 0,
       fotos: 0,
       archivos: 0,
@@ -288,11 +322,43 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
     await expect(prisma.cotizacion.count({ where: { clienteId: mariaId } })).resolves.toBe(1);
     await expect(prisma.solicitud.count({ where: { clienteId: mariaId } })).resolves.toBe(1);
     await expect(prisma.pedido.count({ where: { clienteId: mariaId } })).resolves.toBe(1);
+    await expect(prisma.pago.count({ where: { registradoPorId: mariaId } })).resolves.toBe(1);
     await expect(
       prisma.historialEstadoPedido.count({ where: { usuarioId: mariaId } }),
     ).resolves.toBe(1);
     await expect(prisma.notificacion.count({ where: { usuarioId: mariaId } })).resolves.toBe(1);
     await expect(prisma.dispositivoFcm.count({ where: { usuarioId: mariaId } })).resolves.toBe(1);
+  });
+
+  it('borra la configuración de pagos ficticia de newman y NUNCA otra (4.4)', async () => {
+    await prisma.configuracionPagos.deleteMany({});
+    // Datos FICTICIOS: ni la cuenta ni la cédula son reales.
+    await prisma.configuracionPagos.create({
+      data: {
+        id: 1,
+        tipoCuenta: 'AHORROS',
+        numeroCuenta: '1111111111',
+        titular: 'Titular configurado por la administradora',
+        cedulaTitular: '1700000001',
+      },
+    });
+    await expect(limpiarConfiguracionPagosDePrueba(prisma, false)).resolves.toBe(false);
+    // Aunque el titular empiece por [newman], sin la cuenta de ceros tampoco se toca.
+    await prisma.configuracionPagos.update({
+      where: { id: 1 },
+      data: { titular: '[newman] Titular ficticio de prueba' },
+    });
+    await expect(limpiarConfiguracionPagosDePrueba(prisma, false)).resolves.toBe(false);
+    await expect(prisma.configuracionPagos.count()).resolves.toBe(1);
+
+    await prisma.configuracionPagos.update({
+      where: { id: 1 },
+      data: { numeroCuenta: '0000000000' },
+    });
+    await expect(limpiarConfiguracionPagosDePrueba(prisma, true)).resolves.toBe(true);
+    await expect(prisma.configuracionPagos.count()).resolves.toBe(1);
+    await expect(limpiarConfiguracionPagosDePrueba(prisma, false)).resolves.toBe(true);
+    await expect(prisma.configuracionPagos.count()).resolves.toBe(0);
   });
 
   it('nunca borra a una ADMIN, aunque su correo sea del dominio de newman', async () => {
@@ -481,11 +547,12 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
       expect(resultado.borrados).toMatchObject({
         servicios: 1,
         fotos: 3,
-        archivos: 1,
+        // 2: una foto (la otra falla) y el comprobante privado del pago de newman (4.4).
+        archivos: 2,
         categorias: 1,
         materiales: 1,
       });
-      expect(eliminados).toEqual([CLAVES[0]]);
+      expect(eliminados).toEqual([CLAVES[0], COMPROBANTES.newman]);
       expect(resultado.avisos).toEqual([`No se pudo borrar el archivo ${CLAVES[1]}: EPERM`]);
       await expect(prisma.servicio.count({ where: { id: servicioId } })).resolves.toBe(0);
       await expect(prisma.imagenServicio.count({ where: { servicioId } })).resolves.toBe(0);
@@ -567,10 +634,14 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
     expect(salida).toContain('Clientes de prueba encontrados: 3 (newman: 2, antiguos: 1)');
     expect(salida).toContain(
       'Borrados: 3 usuarios, 1 cotizaciones, 1 solicitudes, 1 pedidos, 1 cambios de estado, ' +
-        '0 servicios, 0 fotos (0 archivos), 1 categorías y 1 materiales.',
+        '1 pagos, 0 servicios, 0 fotos (0 archivos), 1 categorías y 1 materiales.',
     );
-    // Después, las versiones de prueba de la configuración de precios (aquí no hay ninguna).
-    expect(salida.at(-1)).toBe('Borradas: 0 versiones de prueba de la configuración de precios.');
+    // Después, las versiones de prueba de la configuración de precios y la configuración de pagos
+    // ficticia (aquí no hay ninguna).
+    expect(salida.at(-2)).toBe('Borradas: 0 versiones de prueba de la configuración de precios.');
+    expect(salida.at(-1)).toBe(
+      'Configuración de pagos de prueba: ninguna (la real, si existe, no se toca).',
+    );
     expect(await existentes()).toEqual(INTACTAS.map((u) => u.email).sort());
   });
 });

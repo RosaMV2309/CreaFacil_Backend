@@ -6,6 +6,7 @@ import {
   conCuerpoPorDefecto,
   cuerpoEstricto,
 } from '../../shared/utils/esquemas.js';
+import { esquemaPagoSaldoAlEntregar } from '../pagos/pagos.schemas.js';
 import { esFechaDeCalendario } from '../solicitudes/solicitudes.schemas.js';
 
 /**
@@ -89,9 +90,19 @@ export const esquemasCambiarEstado = {
             issue.input === undefined ? 'El estado nuevo es obligatorio' : MENSAJE_ESTADO,
         }),
         comentario: textoOpcional('El comentario', COMENTARIO_MAX),
+        // Pagos (v1.1, d4): pago final al registrar la entrega, en la misma transacción.
+        pagoSaldo: esquemaPagoSaldoAlEntregar.optional(),
       },
-      'estado y comentario',
-    ),
+      'estado, comentario y pagoSaldo',
+    ).superRefine((datos, ctx) => {
+      if (datos.pagoSaldo !== undefined && datos.estado !== 'ENTREGADO') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pagoSaldo'],
+          message: 'El pago final solo se indica al pasar el pedido a ENTREGADO',
+        });
+      }
+    }),
   ),
 };
 export type DatosCambiarEstado = z.output<typeof esquemasCambiarEstado.body>;

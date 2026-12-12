@@ -10,6 +10,11 @@ import { crearAuthRouter } from './modules/auth/auth.routes.js';
 import { crearCatalogoRouter } from './modules/catalogo/catalogo.routes.js';
 import { crearCotizacionesRouter } from './modules/cotizaciones/cotizaciones.routes.js';
 import { crearHealthRouter } from './modules/health/health.routes.js';
+import {
+  crearArchivosComprobantesRouter,
+  crearModuloPagos,
+  crearPagosClienteRouter,
+} from './modules/pagos/pagos.routes.js';
 import { crearPedidosRouter } from './modules/pedidos/pedidos.routes.js';
 import {
   crearArchivosPrivadosRouter,
@@ -74,6 +79,11 @@ export function crearRouterApi(
         }),
     }),
   );
+  // Secreto propio de los enlaces privados derivado de JWT_SECRET (no se reutiliza la clave de los
+  // tokens tal cual). Cada tipo de archivo firma con su propio ámbito.
+  const secretoEnlaces = createHash('sha256')
+    .update(`creafacil:enlaces-privados:${env.JWT_SECRET}`)
+    .digest('hex');
   // Solicitudes (4.1, RF-10): del cliente en /solicitudes; de la administradora en /admin/solicitudes.
   // Las imágenes son PRIVADAS: las de disco se sirven solo con un enlace firmado y temporal.
   const solicitudes = crearModuloSolicitudes(dependencias.prisma, dependencias.almacenamiento, {
@@ -81,16 +91,23 @@ export function crearRouterApi(
     maxImagenes: env.SOLICITUD_MAX_IMAGENES,
     tamanoMaximo: env.FOTO_MAX_MB * 1024 * 1024,
     urlBase: env.PUBLIC_BASE_URL,
-    // Secreto propio derivado de JWT_SECRET (no se reutiliza la clave de los tokens tal cual).
-    secreto: createHash('sha256')
-      .update(`creafacil:enlaces-privados:${env.JWT_SECRET}`)
-      .digest('hex'),
+    secreto: secretoEnlaces,
     caducidadSegundos: env.CLOUDINARY_URL_FIRMADA_SEGUNDOS,
   });
   router.use('/solicitudes', crearSolicitudesRouter(solicitudes, tokens));
   router.use('/archivos', crearArchivosPrivadosRouter(solicitudes.servicio));
   // Pedidos (4.2, RF-14): el cliente consulta los suyos; la administradora los gestiona en /admin/pedidos.
   router.use('/pedidos', crearPedidosRouter(dependencias.prisma, tokens));
+  // Pagos (4.4–4.5, borrador v1.1): el cliente ve los datos de pago de SU pedido y sube el
+  // comprobante del anticipo; los comprobantes son PRIVADOS (enlace firmado y temporal).
+  const pagos = crearModuloPagos(dependencias.prisma, dependencias.almacenamiento, {
+    tamanoMaximo: env.FOTO_MAX_MB * 1024 * 1024,
+    urlBase: env.PUBLIC_BASE_URL,
+    secreto: secretoEnlaces,
+    caducidadSegundos: env.CLOUDINARY_URL_FIRMADA_SEGUNDOS,
+  });
+  router.use('/pedidos', crearPagosClienteRouter(pagos, tokens));
+  router.use('/archivos', crearArchivosComprobantesRouter(pagos.servicio));
 
   // Rutas de la administradora: el grupo aplica auth + requireRole('ADMIN') a TODO /admin
   // (RF-02, RNF-03). Las secciones nuevas se registran en MODULOS_ADMIN, nunca aquí.
@@ -102,6 +119,7 @@ export function crearRouterApi(
       almacenamiento: dependencias.almacenamiento,
       fotoMaxBytes: env.FOTO_MAX_MB * 1024 * 1024,
       solicitudes: solicitudes.servicio,
+      pagos: pagos.servicio,
     }),
   );
 

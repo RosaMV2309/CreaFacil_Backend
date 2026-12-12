@@ -37,16 +37,22 @@ export interface OpcionesFirmador {
   readonly secreto: string;
   readonly segundos: number;
   readonly ahora?: () => Date;
+  /**
+   * Ámbito de la firma (forma parte del texto firmado): una firma de un ámbito no sirve en otro.
+   * Por defecto `imagen-solicitud` (4.1); los comprobantes de pago usan `comprobante-pago`.
+   */
+  readonly ambito?: string;
 }
 
 export function crearFirmadorEnlaces({
   secreto,
   segundos,
   ahora = () => new Date(),
+  ambito = 'imagen-solicitud',
 }: OpcionesFirmador): FirmadorEnlaces {
   const calcular = (imagenId: string, caduca: number) =>
     createHmac('sha256', secreto)
-      .update(`creafacil:imagen-solicitud:${imagenId}:${String(caduca)}`)
+      .update(`creafacil:${ambito}:${imagenId}:${String(caduca)}`)
       .digest('base64url');
   return {
     firmar: (imagenId) => {
