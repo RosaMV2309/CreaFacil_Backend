@@ -6,6 +6,7 @@ import {
   SELECCION_COTIZACION,
 } from '../cotizaciones/cotizaciones.repository.js';
 import type { EstadoCotizacion } from '../cotizaciones/cotizaciones.schemas.js';
+import type { MetodoPago, PagoParaResumen } from '../pagos/calculo-pagos.js';
 import type { EstadoSolicitud } from '../solicitudes/solicitudes.schemas.js';
 import type { EstadoPedido, FiltroPedidosAdmin, FiltroPedidosCliente } from './pedidos.schemas.js';
 
@@ -52,10 +53,38 @@ export interface PedidoGuardado {
   readonly estado: EstadoPedido;
   readonly notas: string | null;
   readonly entregadoEn: Date | null;
+  /** Pagos (v1.1): anticipo fijado al crear el pedido (null en pedidos anteriores). */
+  readonly porcentajeAnticipo: number | null;
+  readonly montoAnticipo: string | null;
+  /** RN-06 (propuesta): con valor, el pedido ocupa la agenda. */
+  readonly anticipoConfirmadoEn: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly historial: CambioHistorial[];
+  /** Pagos NO rechazados (para el resumen). */
+  readonly pagos: PagoParaResumen[];
 }
+
+/** Parámetros de pago configurados por la administradora (null si aún no hay configuración). */
+export interface ParametrosPago {
+  readonly porcentajeAnticipo: number;
+  readonly plazoAnticipoHoras: number | null;
+}
+
+/** Pago del saldo registrado al entregar (d4 del borrador v1.1), en la MISMA transacción. */
+export interface PagoSaldoAlEntregar {
+  readonly metodo: MetodoPago;
+  readonly monto: string;
+  readonly fechaPago: Date;
+  readonly referencia: string | null;
+  readonly registradoPorId: string;
+  /** Momento de la entrega: la administradora lo revisa al registrarlo. */
+  readonly revisadoEn: Date;
+  /** Pedidos anteriores a los pagos: fija también el anticipo usado para calcular el saldo. */
+  readonly fijarAnticipo: { readonly porcentaje: number; readonly monto: string } | null;
+}
+
+export type ResultadoCambioEstado = 'aplicado' | 'estado-cambiado' | 'pago-duplicado';
 
 /** Lo que el servicio necesita saber de la cotización antes de convertirla (RF-12). */
 export interface CotizacionParaConvertir {
@@ -77,6 +106,11 @@ export interface NuevoPedido {
   readonly fechaEntregaPrevista: Date;
   readonly duracionEstimadaDias: number;
   readonly notas: string | null;
+  /** Anticipo FIJADO al crear (v1.1, como RN-02). */
+  readonly porcentajeAnticipo: number;
+  readonly montoAnticipo: string;
+  /** Si el anticipo es 0.00 no hay nada que pagar: se da por confirmado al crear. */
+  readonly anticipoConfirmadoEn: Date | null;
   /** Primera fila del historial (estadoAnterior null). */
   readonly usuarioId: string;
   readonly comentario: string | null;
@@ -90,6 +124,8 @@ export interface CambioEstadoPedido {
   readonly comentario: string | null;
   /** Solo al pasar a ENTREGADO (RF-23). */
   readonly entregadoEn?: Date;
+  /** Solo al pasar a ENTREGADO, si la administradora indica el pago final. */
+  readonly pagoSaldo?: PagoSaldoAlEntregar;
 }
 
 export interface EdicionPedido {
@@ -109,10 +145,17 @@ export interface PedidosRepository {
   ): Promise<{ filas: PedidoGuardado[]; total: number }>;
   /** `clienteId` null = cualquiera (administradora); si no, solo si es suyo (RN-05). */
   obtener(id: string, clienteId: string | null): Promise<PedidoGuardado | null>;
-  /** true si se aplicó; false si el pedido ya no estaba en `desde`. */
-  cambiarEstado(cambio: CambioEstadoPedido): Promise<boolean>;
+  /**
+   * 'estado-cambiado' si el pedido ya no estaba en `desde`; 'pago-duplicado' si el pago del saldo
+   * choca con un índice único (no se aplica nada).
+   */
+  cambiarEstado(cambio: CambioEstadoPedido): Promise<ResultadoCambioEstado>;
   /** true si se aplicó; false si el pedido ya está en un estado final (o no existe). */
   editar(id: string, finales: readonly EstadoPedido[], datos: EdicionPedido): Promise<boolean>;
+  /** Porcentaje y plazo del anticipo configurados (null si no hay configuración de pagos). */
+  obtenerParametrosPago(): Promise<ParametrosPago | null>;
+  /** ¿Hay un pago NO rechazado con esta referencia (normalizada)? */
+  referenciaEnUso(referencia: string): Promise<boolean>;
 }
 
 type Decimal = { toFixed(decimales: number): string };
@@ -139,8 +182,16 @@ const SELECCION = {
   estado: true,
   notas: true,
   entregadoEn: true,
+  porcentajeAnticipo: true,
+  montoAnticipo: true,
+  anticipoConfirmadoEn: true,
   createdAt: true,
   updatedAt: true,
+  pagos: {
+    where: { estado: { not: 'RECHAZADO' as const } },
+    select: { tipo: true, estado: true, monto: true },
+    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+  },
   historial: {
     select: {
       id: true,
@@ -174,9 +225,13 @@ interface FilaPedido {
   estado: EstadoPedido;
   notas: string | null;
   entregadoEn: Date | null;
+  porcentajeAnticipo: number | null;
+  montoAnticipo: Decimal | null;
+  anticipoConfirmadoEn: Date | null;
   createdAt: Date;
   updatedAt: Date;
   historial: CambioHistorial[];
+  pagos: { tipo: PagoParaResumen['tipo']; estado: PagoParaResumen['estado']; monto: Decimal }[];
 }
 
 export function mapearPedido(fila: FilaPedido): PedidoGuardado {
@@ -203,9 +258,17 @@ export function mapearPedido(fila: FilaPedido): PedidoGuardado {
     estado: fila.estado,
     notas: fila.notas,
     entregadoEn: fila.entregadoEn,
+    porcentajeAnticipo: fila.porcentajeAnticipo,
+    montoAnticipo: fila.montoAnticipo === null ? null : fila.montoAnticipo.toFixed(2),
+    anticipoConfirmadoEn: fila.anticipoConfirmadoEn,
     createdAt: fila.createdAt,
     updatedAt: fila.updatedAt,
     historial: fila.historial.map((cambio) => ({ ...cambio, usuario: { ...cambio.usuario } })),
+    pagos: fila.pagos.map((pago) => ({
+      tipo: pago.tipo,
+      estado: pago.estado,
+      monto: pago.monto.toFixed(2),
+    })),
   };
 }
 
@@ -298,20 +361,60 @@ export function crearPedidosRepository(prisma: PrismaClient): PedidosRepository 
       return fila ? mapearPedido(fila) : null;
     },
 
-    cambiarEstado: ({ id, desde, hacia, usuarioId, comentario, entregadoEn }) =>
-      prisma.$transaction(async (tx) => {
-        const { count } = await tx.pedido.updateMany({
-          where: { id, estado: desde },
-          data: { estado: hacia, ...(entregadoEn ? { entregadoEn } : {}) },
-        });
-        if (count !== 1) {
-          return false;
-        }
-        await tx.historialEstadoPedido.create({
-          data: { pedidoId: id, estadoAnterior: desde, estadoNuevo: hacia, usuarioId, comentario },
-        });
-        return true;
-      }),
+    cambiarEstado: async ({ id, desde, hacia, usuarioId, comentario, entregadoEn, pagoSaldo }) => {
+      const resultado = await escribirConControl(() =>
+        prisma.$transaction(async (tx) => {
+          const { count } = await tx.pedido.updateMany({
+            where: { id, estado: desde },
+            data: { estado: hacia, ...(entregadoEn ? { entregadoEn } : {}) },
+          });
+          if (count !== 1) {
+            return false;
+          }
+          await tx.historialEstadoPedido.create({
+            data: {
+              pedidoId: id,
+              estadoAnterior: desde,
+              estadoNuevo: hacia,
+              usuarioId,
+              comentario,
+            },
+          });
+          if (pagoSaldo) {
+            const { fijarAnticipo, registradoPorId, ...pago } = pagoSaldo;
+            if (fijarAnticipo) {
+              await tx.pedido.updateMany({
+                where: { id, montoAnticipo: null },
+                data: {
+                  porcentajeAnticipo: fijarAnticipo.porcentaje,
+                  montoAnticipo: fijarAnticipo.monto,
+                },
+              });
+            }
+            // Los índices únicos (pedido + tipo vigente, referencia vigente) impiden un segundo
+            // saldo o una referencia repetida: P2002 revierte TAMBIÉN el cambio de estado.
+            await tx.pago.create({
+              data: {
+                ...pago,
+                pedidoId: id,
+                tipo: 'SALDO',
+                estado: 'CONFIRMADO',
+                comentario,
+                registradoPorId,
+                revisadoPorId: registradoPorId,
+                tipoVigente: 'SALDO',
+                referenciaVigente: pago.referencia,
+              },
+            });
+          }
+          return true;
+        }),
+      );
+      if (!resultado.ok) {
+        return 'pago-duplicado';
+      }
+      return resultado.valor ? 'aplicado' : 'estado-cambiado';
+    },
 
     editar: async (id, finales, { fechaInicio, ...datos }) => {
       const { count } = await prisma.pedido.updateMany({
@@ -320,5 +423,16 @@ export function crearPedidosRepository(prisma: PrismaClient): PedidosRepository 
       });
       return count === 1;
     },
+
+    obtenerParametrosPago: async () => {
+      const fila = await prisma.configuracionPagos.findUnique({
+        where: { id: 1 },
+        select: { porcentajeAnticipo: true, plazoAnticipoHoras: true },
+      });
+      return fila ? { ...fila } : null;
+    },
+
+    referenciaEnUso: async (referencia) =>
+      (await prisma.pago.count({ where: { referenciaVigente: referencia } })) > 0,
   };
 }

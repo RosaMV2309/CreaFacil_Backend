@@ -4,13 +4,31 @@ import {
   aDetalleAdmin,
   type CotizacionAdminDetalle,
 } from '../cotizaciones/cotizaciones.service.js';
+import {
+  calcularAnticipo,
+  dinero,
+  errorFechaPago,
+  MENSAJE_REFERENCIA_DUPLICADA,
+  MENSAJE_SALDO_REGISTRADO,
+  MENSAJE_SIN_SALDO,
+  montosDelPedido,
+  PORCENTAJE_ANTICIPO_POR_DEFECTO,
+  plazoDelAnticipo,
+  type ResumenPagos,
+  resumirPagos,
+} from '../pagos/calculo-pagos.js';
 import type { EstadoSolicitud } from '../solicitudes/solicitudes.schemas.js';
 import {
   DIAS_MAXIMOS_ANTELACION,
   hoyEnZona,
   sumarDias,
 } from '../solicitudes/solicitudes.service.js';
-import type { PedidoGuardado, PedidosRepository } from './pedidos.repository.js';
+import type {
+  PagoSaldoAlEntregar,
+  ParametrosPago,
+  PedidoGuardado,
+  PedidosRepository,
+} from './pedidos.repository.js';
 import type {
   DatosCambiarEstado,
   DatosCrearPedido,
@@ -185,6 +203,29 @@ interface ComunPedido {
   readonly entregadoEn: string | null;
   readonly creadoEn: string;
   readonly actualizadoEn: string;
+  /** Pagos (v1.1): montos exactos y estado del anticipo y del saldo. */
+  readonly pagos: ResumenPagos;
+  /** RN-06 (propuesta): true cuando la administradora confirmó el anticipo. */
+  readonly ocupaAgenda: boolean;
+  /** Plazo del anticipo (si está configurado). Solo avisa: no cancela nada. */
+  readonly anticipoVenceEn: string | null;
+  readonly anticipoVencido: boolean;
+}
+
+/** Datos de configuración y reloj con los que se calculan las vistas. */
+export interface ContextoPagos {
+  /** Porcentaje vigente (para pedidos sin anticipo fijado). */
+  readonly porcentajeVigente: number;
+  readonly plazoAnticipoHoras: number | null;
+  readonly ahora: Date;
+}
+
+export function contextoPagos(parametros: ParametrosPago | null, ahora: Date): ContextoPagos {
+  return {
+    porcentajeVigente: parametros?.porcentajeAnticipo ?? PORCENTAJE_ANTICIPO_POR_DEFECTO,
+    plazoAnticipoHoras: parametros?.plazoAnticipoHoras ?? null,
+    ahora,
+  };
 }
 
 export type PedidoClienteResumen = ComunPedido;
@@ -229,8 +270,14 @@ export interface PedidoAdminDetalle extends PedidoAdminResumen {
   readonly solicitud: SolicitudDelPedido | null;
 }
 
-function comun(p: PedidoGuardado): ComunPedido {
+/** Resumen de pagos del pedido. Función pura. */
+export function resumenPagosPedido(p: PedidoGuardado, contexto: ContextoPagos): ResumenPagos {
+  return resumirPagos(montosDelPedido(p, contexto.porcentajeVigente), p.pagos);
+}
+
+function comun(p: PedidoGuardado, contexto: ContextoPagos): ComunPedido {
   const servicio = p.cotizacion?.servicio ?? p.solicitud?.servicio ?? null;
+  const pagos = resumenPagosPedido(p, contexto);
   return {
     id: p.id,
     estado: p.estado,
@@ -244,14 +291,24 @@ function comun(p: PedidoGuardado): ComunPedido {
     entregadoEn: iso(p.entregadoEn),
     creadoEn: p.createdAt.toISOString(),
     actualizadoEn: p.updatedAt.toISOString(),
+    pagos,
+    ocupaAgenda: p.anticipoConfirmadoEn !== null,
+    ...plazoDelAnticipo(
+      p.createdAt,
+      contexto.plazoAnticipoHoras,
+      pagos.anticipoConfirmado,
+      p.estado === 'CANCELADO',
+      contexto.ahora,
+    ),
   };
 }
 
-export const aResumenCliente = (p: PedidoGuardado): PedidoClienteResumen => comun(p);
+export const aResumenCliente = (p: PedidoGuardado, contexto: ContextoPagos): PedidoClienteResumen =>
+  comun(p, contexto);
 
-export function aVistaCliente(p: PedidoGuardado): PedidoCliente {
+export function aVistaCliente(p: PedidoGuardado, contexto: ContextoPagos): PedidoCliente {
   return {
-    ...comun(p),
+    ...comun(p, contexto),
     // RN-05: sin el usuario que hizo cada cambio.
     historial: p.historial.map((cambio) => ({
       estadoAnterior: cambio.estadoAnterior,
@@ -262,13 +319,16 @@ export function aVistaCliente(p: PedidoGuardado): PedidoCliente {
   };
 }
 
-export function aResumenAdmin(p: PedidoGuardado): PedidoAdminResumen {
-  return { ...comun(p), cliente: { ...p.cliente } };
+export function aResumenAdmin(p: PedidoGuardado, contexto: ContextoPagos): PedidoAdminResumen {
+  return { ...comun(p, contexto), cliente: { ...p.cliente } };
 }
 
-export function aDetalleAdminPedido(p: PedidoGuardado): PedidoAdminDetalle {
+export function aDetalleAdminPedido(
+  p: PedidoGuardado,
+  contexto: ContextoPagos,
+): PedidoAdminDetalle {
   return {
-    ...aResumenAdmin(p),
+    ...aResumenAdmin(p, contexto),
     notas: p.notas,
     historial: p.historial.map((cambio) => ({
       id: cambio.id,
@@ -295,13 +355,14 @@ export function aDetalleAdminPedido(p: PedidoGuardado): PedidoAdminDetalle {
 // Servicio
 // ---------------------------------------------------------------------------
 
+/** Respuesta del cambio de estado: el detalle y los avisos de pagos (RN-04: informan, no bloquean). */
+export interface PedidoCambiado extends PedidoAdminDetalle {
+  readonly avisoPagos: string[];
+}
+
 export interface PedidosService {
   crear(adminId: string, datos: DatosCrearPedido): Promise<PedidoAdminDetalle>;
-  cambiarEstado(
-    adminId: string,
-    id: string,
-    datos: DatosCambiarEstado,
-  ): Promise<PedidoAdminDetalle>;
+  cambiarEstado(adminId: string, id: string, datos: DatosCambiarEstado): Promise<PedidoCambiado>;
   editar(id: string, datos: DatosEditarPedido): Promise<PedidoAdminDetalle>;
   listarAdmin(filtro: FiltroPedidosAdmin): Promise<Paginado<PedidoAdminResumen>>;
   obtenerAdmin(id: string): Promise<PedidoAdminDetalle>;
@@ -317,6 +378,20 @@ export interface DependenciasPedidos {
   readonly ahora?: () => Date;
 }
 
+/** Avisos de pagos al entregar (no bloquean: la encargada decide, como RN-04). Función pura. */
+export function avisosPagosAlEntregar(pagos: ResumenPagos): string[] {
+  const avisos: string[] = [];
+  if (!pagos.anticipoConfirmado) {
+    avisos.push(`El anticipo de ${dinero(pagos.anticipo)} no está confirmado.`);
+  }
+  if (!pagos.saldoPagado) {
+    avisos.push(
+      `El saldo de ${dinero(pagos.saldo)} queda pendiente: regístralo cuando lo recibas.`,
+    );
+  }
+  return avisos;
+}
+
 export function crearPedidosService({
   repositorio,
   ahora = () => new Date(),
@@ -327,6 +402,53 @@ export function crearPedidosService({
       throw AppError.noEncontrado(MENSAJE_PEDIDO_NO_EXISTE);
     }
     return pedido;
+  }
+
+  async function contexto(): Promise<ContextoPagos> {
+    return contextoPagos(await repositorio.obtenerParametrosPago(), ahora());
+  }
+
+  async function detalleAdmin(id: string): Promise<PedidoAdminDetalle> {
+    return aDetalleAdminPedido(await obtenerOFallar(id, null), await contexto());
+  }
+
+  /** Valida el pago final indicado al entregar y lo prepara con el monto EXACTO del saldo. */
+  async function prepararPagoSaldo(
+    adminId: string,
+    pedido: PedidoGuardado,
+    datos: NonNullable<DatosCambiarEstado['pagoSaldo']>,
+    ctx: ContextoPagos,
+  ): Promise<PagoSaldoAlEntregar> {
+    const montos = montosDelPedido(pedido, ctx.porcentajeVigente);
+    const resumen = resumirPagos(montos, pedido.pagos);
+    if (resumen.estadoSaldo === 'NO_APLICA') {
+      throw AppError.conflicto(MENSAJE_SIN_SALDO);
+    }
+    if (resumen.estadoSaldo === 'PAGADO') {
+      throw AppError.conflicto(MENSAJE_SALDO_REGISTRADO);
+    }
+    const errorFecha = errorFechaPago(datos.fechaPago, hoyEnZona(ctx.ahora));
+    if (errorFecha !== null) {
+      throw AppError.validacion(
+        [{ campo: 'pagoSaldo.fechaPago', ubicacion: 'body', mensaje: errorFecha }],
+        errorFecha,
+      );
+    }
+    const referencia = datos.referencia ?? null;
+    if (referencia !== null && (await repositorio.referenciaEnUso(referencia))) {
+      throw AppError.conflicto(MENSAJE_REFERENCIA_DUPLICADA);
+    }
+    return {
+      metodo: datos.metodo,
+      monto: montos.saldo,
+      fechaPago: aDate(datos.fechaPago),
+      referencia,
+      registradoPorId: adminId,
+      revisadoEn: ctx.ahora,
+      fijarAnticipo: montos.anticipoFijado
+        ? null
+        : { porcentaje: montos.porcentajeAnticipo, monto: montos.anticipo },
+    };
   }
 
   return {
@@ -351,16 +473,25 @@ export function crearPedidosService({
         datos.duracionEstimadaDias,
         { hoy: hoyEnZona(ahora()) },
       );
+      // RN-02: copia del precio que aceptó el cliente.
+      const precioAcordado = cotizacion.precioFinal ?? cotizacion.valorEstimado;
+      // v1.1: el anticipo se FIJA ahora con el porcentaje vigente (o 50 % sin configuración); si
+      // después cambia el porcentaje, este pedido no cambia (coherente con RN-02).
+      const { porcentajeVigente } = await contexto();
+      const montoAnticipo = calcularAnticipo(precioAcordado, porcentajeVigente);
       const id = await repositorio.crear({
         clienteId: cotizacion.clienteId,
         cotizacionId: cotizacion.id,
         solicitudId: cotizacion.solicitudId,
-        // RN-02: copia del precio que aceptó el cliente.
-        precioAcordado: cotizacion.precioFinal ?? cotizacion.valorEstimado,
+        precioAcordado,
         fechaInicio: aDate(fechas.fechaInicio),
         fechaEntregaPrevista: aDate(fechas.fechaEntregaPrevista),
         duracionEstimadaDias: fechas.duracionEstimadaDias,
         notas: datos.notas,
+        porcentajeAnticipo: porcentajeVigente,
+        montoAnticipo,
+        // Sin nada que pagar (anticipo 0.00) el anticipo se da por confirmado (RN-06).
+        anticipoConfirmadoEn: montoAnticipo === '0.00' ? ahora() : null,
         usuarioId: adminId,
         comentario: datos.comentario,
       });
@@ -368,28 +499,43 @@ export function crearPedidosService({
         // Otra petición la convirtió a la vez (índice único).
         throw AppError.conflicto(MENSAJE_YA_TIENE_PEDIDO);
       }
-      return aDetalleAdminPedido(await obtenerOFallar(id, null));
+      return detalleAdmin(id);
     },
 
-    cambiarEstado: async (adminId, id, { estado, comentario }) => {
+    cambiarEstado: async (adminId, id, { estado, comentario, pagoSaldo }) => {
       const pedido = await obtenerOFallar(id, null);
       if (!esTransicionValida(pedido.estado, estado)) {
         throw AppError.conflicto(mensajeTransicionPedido(pedido.estado, estado));
       }
-      const aplicado = await repositorio.cambiarEstado({
+      const ctx = await contexto();
+      const pago = pagoSaldo ? await prepararPagoSaldo(adminId, pedido, pagoSaldo, ctx) : null;
+      const resultado = await repositorio.cambiarEstado({
         id,
         desde: pedido.estado,
         hacia: estado,
         usuarioId: adminId,
         comentario,
-        ...(estado === 'ENTREGADO' ? { entregadoEn: ahora() } : {}),
+        ...(estado === 'ENTREGADO' ? { entregadoEn: ctx.ahora } : {}),
+        ...(pago ? { pagoSaldo: pago } : {}),
       });
       const actual = await obtenerOFallar(id, null);
-      if (!aplicado) {
+      if (resultado === 'estado-cambiado') {
         // Otra petición cambió el estado entre la lectura y la escritura.
         throw AppError.conflicto(mensajeTransicionPedido(actual.estado, estado));
       }
-      return aDetalleAdminPedido(actual);
+      if (resultado === 'pago-duplicado') {
+        // Carrera: otra petición registró el saldo o usó la referencia. No se aplicó nada.
+        throw AppError.conflicto(
+          resumenPagosPedido(actual, ctx).saldoPagado
+            ? MENSAJE_SALDO_REGISTRADO
+            : MENSAJE_REFERENCIA_DUPLICADA,
+        );
+      }
+      const detalle = aDetalleAdminPedido(actual, ctx);
+      return {
+        ...detalle,
+        avisoPagos: estado === 'ENTREGADO' ? avisosPagosAlEntregar(detalle.pagos) : [],
+      };
     },
 
     editar: async (id, datos) => {
@@ -418,27 +564,30 @@ export function crearPedidosService({
           `El pedido está ${NOMBRE_ESTADO_PEDIDO[actual.estado]} y ya no se puede modificar.`,
         );
       }
-      return aDetalleAdminPedido(actual);
+      return aDetalleAdminPedido(actual, await contexto());
     },
 
     listarAdmin: async (filtro) => {
       const { filas, total } = await repositorio.listar(null, filtro);
+      const ctx = await contexto();
       return {
-        datos: filas.map(aResumenAdmin),
+        datos: filas.map((fila) => aResumenAdmin(fila, ctx)),
         paginacion: calcularPaginacion(filtro.pagina, filtro.porPagina, total),
       };
     },
 
-    obtenerAdmin: async (id) => aDetalleAdminPedido(await obtenerOFallar(id, null)),
+    obtenerAdmin: (id) => detalleAdmin(id),
 
     listarDelCliente: async (clienteId, filtro) => {
       const { filas, total } = await repositorio.listar(clienteId, filtro);
+      const ctx = await contexto();
       return {
-        datos: filas.map(aResumenCliente),
+        datos: filas.map((fila) => aResumenCliente(fila, ctx)),
         paginacion: calcularPaginacion(filtro.pagina, filtro.porPagina, total),
       };
     },
 
-    obtenerDelCliente: async (clienteId, id) => aVistaCliente(await obtenerOFallar(id, clienteId)),
+    obtenerDelCliente: async (clienteId, id) =>
+      aVistaCliente(await obtenerOFallar(id, clienteId), await contexto()),
   };
 }
