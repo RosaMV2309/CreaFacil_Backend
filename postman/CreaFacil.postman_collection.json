@@ -9493,6 +9493,1136 @@
       ]
     },
     {
+      "name": "Agenda",
+      "description": "Agenda (5.1: RF-15, RF-17, RF-18, RF-19, RN-03, RN-04 y RN-06 propuesta): eventos confirmados y tentativos por rango, comprobación de cruces y avisoAgenda al convertir, editar y confirmar el anticipo. Los avisos NO bloquean. Datos [newman] a ~20 meses vista; las comprobaciones solo miran sus propios pedidos.",
+      "item": [
+        {
+          "name": "Agenda sin sesión (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda?desde=2030-01-01&hasta=2030-01-31",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda"],
+              "query": [
+                {
+                  "key": "desde",
+                  "value": "2030-01-01"
+                },
+                {
+                  "key": "hasta",
+                  "value": "2030-01-31"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Agenda con el token del cliente (403, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda?desde=2030-01-01&hasta=2030-01-31",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda"],
+              "query": [
+                {
+                  "key": "desde",
+                  "value": "2030-01-01"
+                },
+                {
+                  "key": "hasta",
+                  "value": "2030-01-31"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Comprobar cruces con el token del cliente (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda/comprobar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda", "comprobar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaInicio\": \"2030-01-01\",\n  \"fechaEntregaPrevista\": \"2030-01-02\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: agenda sin rango (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('error de validación en desde y hasta', function () {",
+                  "    const campos = pm.response.json().error.detalles.map(function (d) { return d.campo; });",
+                  "    pm.expect(campos).to.include.members(['desde', 'hasta']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda"]
+            }
+          }
+        },
+        {
+          "name": "Panel: agenda de más de 93 días (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('mensaje del rango máximo', function () {",
+                  "    pm.expect(pm.response.json().error.mensaje).to.eql('El rango de la agenda no puede superar 93 días.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda?desde=2030-01-01&hasta=2030-04-04",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda"],
+              "query": [
+                {
+                  "key": "desde",
+                  "value": "2030-01-01"
+                },
+                {
+                  "key": "hasta",
+                  "value": "2030-04-04"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Panel: comprobar con la entrega antes del inicio (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('error en fechaEntregaPrevista', function () {",
+                  "    pm.expect(pm.response.json().error.detalles[0].campo).to.eql('fechaEntregaPrevista');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda/comprobar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda", "comprobar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaInicio\": \"2030-01-05\",\n  \"fechaEntregaPrevista\": \"2030-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preparar: cotización A de la agenda (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Fechas a ~20 meses vista (día de Ecuador, UTC−5) para no cruzarse con trabajos reales.",
+                  "const hoy = new Date(Date.now() - 5 * 3600000);",
+                  "const dia = function (dias) { return new Date(hoy.getTime() + dias * 86400000).toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('fechaPagoHoy', dia(0));",
+                  "pm.collectionVariables.set('agendaDesde', dia(595));",
+                  "pm.collectionVariables.set('agendaHasta', dia(615));",
+                  "pm.collectionVariables.set('inicioAgendaA', dia(600));",
+                  "pm.collectionVariables.set('entregaAgendaA', dia(602));",
+                  "pm.collectionVariables.set('inicioAgendaB', dia(602));",
+                  "pm.collectionVariables.set('entregaAgendaB', dia(604));",
+                  "pm.collectionVariables.set('agendaLejos', dia(700));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idCotizacionAgendaA', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"BAJA\",\n  \"cantidad\": 1,\n  \"detallesDiseno\": \"Mural A para la prueba de la agenda\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preparar: enviar la cotización A con precio final (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacionAgendaA}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacionAgendaA}}", "enviar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": \"20.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preparar: aceptar la cotización A (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacionAgendaA}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacionAgendaA}}", "aceptar"]
+            }
+          }
+        },
+        {
+          "name": "Panel: convertir A en pedido (201, con avisoAgenda)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "const aviso = p.avisoAgenda;",
+                  "pm.collectionVariables.set('idPedidoAgendaA', p.id);",
+                  "pm.collectionVariables.set('anticipoAgendaA', p.pagos.anticipo);",
+                  "pm.test('avisoAgenda con la forma del contrato', function () {",
+                  "    pm.expect(aviso).to.have.all.keys('hayConflicto', 'confirmados', 'tentativos', 'mensaje');",
+                  "    pm.expect(aviso.confirmados).to.be.an('array');",
+                  "    pm.expect(aviso.tentativos).to.be.an('array');",
+                  "});",
+                  "pm.test('aún no ocupa la agenda (RN-06 propuesta)', function () {",
+                  "    pm.expect(p.ocupaAgenda).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionAgendaA}}\",\n  \"fechaInicio\": \"{{inicioAgendaA}}\",\n  \"fechaEntregaPrevista\": \"{{entregaAgendaA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: agenda del rango, A tentativo «Pendiente de anticipo» (200, RF-19)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const a = pm.response.json();",
+                  "const e = a.eventos.find(function (x) { return x.pedidoId === pm.collectionVariables.get('idPedidoAgendaA'); });",
+                  "pm.test('forma de la agenda', function () {",
+                  "    pm.expect(a).to.have.all.keys('desde', 'hasta', 'exigeAnticipo', 'eventos', 'resumen');",
+                  "    pm.expect(a.resumen).to.have.all.keys('confirmados', 'tentativos', 'entregados');",
+                  "});",
+                  "pm.test('A es TENTATIVO por el anticipo pendiente', function () {",
+                  "    pm.expect(e).to.include({ tipo: 'TENTATIVO', origen: 'PEDIDO', motivoTentativo: 'Pendiente de anticipo', estado: 'PENDIENTE' });",
+                  "    pm.expect(e.fechaInicio).to.eql(pm.collectionVariables.get('inicioAgendaA'));",
+                  "    pm.expect(e.fechaFin).to.eql(pm.collectionVariables.get('entregaAgendaA'));",
+                  "    pm.expect(e).to.have.all.keys('tipo', 'origen', 'motivoTentativo', 'pedidoId', 'solicitudId', 'cotizacionId', 'servicio', 'cliente', 'estado', 'fechaInicio', 'fechaFin', 'duracionEstimadaDias', 'anticipoConfirmado');",
+                  "    pm.expect(e.cliente).to.have.all.keys('id', 'nombre');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda?desde={{agendaDesde}}&hasta={{agendaHasta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda"],
+              "query": [
+                {
+                  "key": "desde",
+                  "value": "{{agendaDesde}}"
+                },
+                {
+                  "key": "hasta",
+                  "value": "{{agendaHasta}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Panel: registrar el anticipo de A en efectivo (201, pasa a ocupar la agenda)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const v = pm.response.json();",
+                  "const aviso = v.avisoAgenda;",
+                  "pm.test('avisoAgenda con la forma del contrato', function () {",
+                  "    pm.expect(aviso).to.have.all.keys('hayConflicto', 'confirmados', 'tentativos', 'mensaje');",
+                  "    pm.expect(aviso.confirmados).to.be.an('array');",
+                  "    pm.expect(aviso.tentativos).to.be.an('array');",
+                  "});",
+                  "pm.test('ocupa la agenda (RN-06 propuesta)', function () {",
+                  "    pm.expect(v.ocupaAgenda).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoAgendaA}}/pagos/efectivo",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoAgendaA}}", "pagos", "efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo\": \"ANTICIPO\",\n  \"monto\": \"{{anticipoAgendaA}}\",\n  \"fechaPago\": \"{{fechaPagoHoy}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preparar: cotización B de la agenda (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idCotizacionAgendaB', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"BAJA\",\n  \"cantidad\": 1,\n  \"detallesDiseno\": \"Mural B para la prueba de la agenda\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preparar: enviar la cotización B con precio final (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacionAgendaB}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacionAgendaB}}", "enviar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": \"20.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preparar: aceptar la cotización B (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacionAgendaB}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacionAgendaB}}", "aceptar"]
+            }
+          }
+        },
+        {
+          "name": "Panel: convertir B que se cruza con A (201: avisa y se guarda igual; RF-18, RN-04)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "const aviso = p.avisoAgenda;",
+                  "pm.collectionVariables.set('idPedidoAgendaB', p.id);",
+                  "pm.test('avisoAgenda con la forma del contrato', function () {",
+                  "    pm.expect(aviso).to.have.all.keys('hayConflicto', 'confirmados', 'tentativos', 'mensaje');",
+                  "    pm.expect(aviso.confirmados).to.be.an('array');",
+                  "    pm.expect(aviso.tentativos).to.be.an('array');",
+                  "});",
+                  "pm.test('detecta el cruce con A (1 día, inclusivo)', function () {",
+                  "    const a = aviso.confirmados.find(function (x) { return x.pedidoId === pm.collectionVariables.get('idPedidoAgendaA'); });",
+                  "    pm.expect(aviso.hayConflicto).to.be.true;",
+                  "    pm.expect(a).to.include({ tipo: 'CONFIRMADO', diasCruzados: 1 });",
+                  "    pm.expect(a.cruceDesde).to.eql(pm.collectionVariables.get('entregaAgendaA'));",
+                  "    pm.expect(aviso.mensaje).to.match(/^Las fechas se cruzan con/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionAgendaB}}\",\n  \"fechaInicio\": \"{{inicioAgendaB}}\",\n  \"fechaEntregaPrevista\": \"{{entregaAgendaB}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: el pedido B quedó registrado (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('PENDIENTE', function () { pm.expect(pm.response.json().estado).to.eql('PENDIENTE'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoAgendaB}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoAgendaB}}"]
+            }
+          }
+        },
+        {
+          "name": "Panel: comprobar fechas sin guardar (200, RF-17)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const aviso = pm.response.json();",
+                  "const ids = function (lista) { return lista.map(function (e) { return e.pedidoId; }); };",
+                  "pm.test('avisoAgenda con la forma del contrato', function () {",
+                  "    pm.expect(aviso).to.have.all.keys('hayConflicto', 'confirmados', 'tentativos', 'mensaje');",
+                  "    pm.expect(aviso.confirmados).to.be.an('array');",
+                  "    pm.expect(aviso.tentativos).to.be.an('array');",
+                  "});",
+                  "pm.test('A confirmado y B tentativo, por separado', function () {",
+                  "    pm.expect(aviso.hayConflicto).to.be.true;",
+                  "    pm.expect(ids(aviso.confirmados)).to.include(pm.collectionVariables.get('idPedidoAgendaA'));",
+                  "    pm.expect(ids(aviso.tentativos)).to.include(pm.collectionVariables.get('idPedidoAgendaB'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda/comprobar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda", "comprobar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaInicio\": \"{{inicioAgendaA}}\",\n  \"fechaEntregaPrevista\": \"{{entregaAgendaB}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: comprobar excluyendo el pedido A (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const aviso = pm.response.json();",
+                  "const ids = function (lista) { return lista.map(function (e) { return e.pedidoId; }); };",
+                  "pm.test('A no se cruza consigo mismo', function () {",
+                  "    pm.expect(ids(aviso.confirmados)).to.not.include(pm.collectionVariables.get('idPedidoAgendaA'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda/comprobar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda", "comprobar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaInicio\": \"{{inicioAgendaA}}\",\n  \"fechaEntregaPrevista\": \"{{entregaAgendaA}}\",\n  \"pedidoIdExcluir\": \"{{idPedidoAgendaA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: editar B lejos de A (200, sin el cruce)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const aviso = pm.response.json().avisoAgenda;",
+                  "const ids = function (lista) { return lista.map(function (e) { return e.pedidoId; }); };",
+                  "pm.test('avisoAgenda con la forma del contrato', function () {",
+                  "    pm.expect(aviso).to.have.all.keys('hayConflicto', 'confirmados', 'tentativos', 'mensaje');",
+                  "    pm.expect(aviso.confirmados).to.be.an('array');",
+                  "    pm.expect(aviso.tentativos).to.be.an('array');",
+                  "});",
+                  "pm.test('ya no se cruza con A', function () {",
+                  "    pm.expect(ids(aviso.confirmados)).to.not.include(pm.collectionVariables.get('idPedidoAgendaA'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoAgendaB}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoAgendaB}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaInicio\": \"{{agendaLejos}}\",\n  \"fechaEntregaPrevista\": \"{{agendaLejos}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: editar B encima de A (200: avisa y guarda las fechas)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "const aviso = p.avisoAgenda;",
+                  "const ids = function (lista) { return lista.map(function (e) { return e.pedidoId; }); };",
+                  "pm.test('aviso de cruce con A y fechas guardadas (RN-04)', function () {",
+                  "    pm.expect(aviso.hayConflicto).to.be.true;",
+                  "    pm.expect(ids(aviso.confirmados)).to.include(pm.collectionVariables.get('idPedidoAgendaA'));",
+                  "    pm.expect(p.fechaInicio).to.eql(pm.collectionVariables.get('inicioAgendaA'));",
+                  "    pm.expect(p.fechaEntregaPrevista).to.eql(pm.collectionVariables.get('entregaAgendaA'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoAgendaB}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoAgendaB}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaInicio\": \"{{inicioAgendaA}}\",\n  \"fechaEntregaPrevista\": \"{{entregaAgendaA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: agenda con A confirmado y B tentativo (200, RF-15, RF-19)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const a = pm.response.json();",
+                  "const buscar = function (id) { return a.eventos.find(function (x) { return x.pedidoId === pm.collectionVariables.get(id); }); };",
+                  "pm.test('se distinguen confirmados y tentativos', function () {",
+                  "    pm.expect(buscar('idPedidoAgendaA')).to.include({ tipo: 'CONFIRMADO', motivoTentativo: null, anticipoConfirmado: true });",
+                  "    pm.expect(buscar('idPedidoAgendaB')).to.include({ tipo: 'TENTATIVO', motivoTentativo: 'Pendiente de anticipo' });",
+                  "    pm.expect(a.exigeAnticipo).to.be.a('boolean');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda?desde={{agendaDesde}}&hasta={{agendaHasta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda"],
+              "query": [
+                {
+                  "key": "desde",
+                  "value": "{{agendaDesde}}"
+                },
+                {
+                  "key": "hasta",
+                  "value": "{{agendaHasta}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Errores",
       "description": "Contrato de errores de la API: siempre JSON con `{ error: { codigo, mensaje, detalles? } }` y el código HTTP correcto (RNF-02). Los 401 de autenticación están en la carpeta Autenticación; los 403 por rol llegarán en la subfase 1.2 (RF-02).",
       "item": [
@@ -10043,6 +11173,66 @@
     },
     {
       "key": "idPagoEfectivo",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "agendaDesde",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "agendaHasta",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "inicioAgendaA",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "entregaAgendaA",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "inicioAgendaB",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "entregaAgendaB",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "agendaLejos",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idCotizacionAgendaA",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idCotizacionAgendaB",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idPedidoAgendaA",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idPedidoAgendaB",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "anticipoAgendaA",
       "value": "",
       "type": "string"
     }
