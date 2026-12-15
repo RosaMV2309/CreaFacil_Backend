@@ -110,6 +110,15 @@ autenticación y errores» (RNF-02, RNF-07).
 | Pedidos                   | Listar y ver mis pedidos; ver uno ajeno; `/pedidos` con `tokenAdmin`                                    | 200 sin notas, desglose ni usuario / 404 (RN-05) / 403                         |
 | Pedidos                   | Convertir la cotización sin solicitud (75.00); editar fechas y notas; enviar `precioAcordado`           | 201 / 200 / 400 (RN-02)                                                        |
 | Pedidos                   | Cancelar y reabrir; panel: listar ENTREGADO y ver el detalle                                            | 200 / 409; 200 con cliente, notas, desglose, solicitud e historial con usuario |
+| Pagos                     | Leer la configuración; PUT con cédula inválida; PUT FICTICIO **solo si no hay una** (si no, se omite)   | 200 / 400 `cedulaTitular` / 200 (titular `[newman] …`, cuenta `0000000000`)    |
+| Pagos                     | Dos pedidos (10.31 y 19.88) desde cotizaciones aceptadas                                                | 201 con anticipo + saldo = precio (half-up en centavos), `ocupaAgenda` false   |
+| Pagos                     | `GET ./pedidos/{{id}}/pago` propio / ajeno / sin sesión                                                 | 200 con la cuenta (sin imprimirla) / 404 (RN-05) / 401                         |
+| Pagos                     | `POST ./pedidos/{{id}}/pagos` sin imagen / con comprobante / otro en revisión                           | 400 `comprobante` / 201 PENDIENTE_REVISION por el monto exacto / 409           |
+| Pagos                     | Duplicados en otro pedido: misma referencia escrita distinto / mismo archivo                            | 409 referencia / 409 SHA-256                                                   |
+| Pagos                     | Enlace del comprobante; abrirlo sin sesión; firma alterada; otro cliente                                | 200 / 200 imagen `private` / 403 / 404                                         |
+| Pagos                     | Bandeja; cliente en `/admin/pagos`; rechazar sin motivo; confirmar (dos veces)                          | 200 / 403 / 400 / 200 y 409                                                    |
+| Pagos                     | Mi pedido tras confirmar; efectivo del saldo con otro monto; EN_PROCESO, LISTO, ENTREGADO + `pagoSaldo` | `ocupaAgenda` true / 400 `monto` / 200 / 200 con `saldoPagado` y sin avisos    |
+| Pagos                     | Todo pagado; anticipo en efectivo del 2.º pedido; rechazar un confirmado; cancelar; subir a cancelado   | 200 sin cuenta / 201 CONFIRMADO / 409 / 200 / 409                              |
 | Errores                   | `GET {{baseUrl}}/no-existe`                                                                             | 404 `RUTA_NO_ENCONTRADA`                                                       |
 | Errores                   | `POST {{baseUrl}}/health` con JSON incompleto                                                           | 400 `JSON_INVALIDO`                                                            |
 | Errores                   | `POST {{baseUrl}}/health` con más de 1 MB                                                               | 413 `CUERPO_DEMASIADO_GRANDE`                                                  |
@@ -118,7 +127,12 @@ autenticación y errores» (RNF-02, RNF-07).
 Cada petición comprueba el código HTTP y la forma del cuerpo. A nivel de colección se comprueba en
 **todas** las respuestas que el `Content-Type` es JSON (salvo las imágenes de `/uploads`), que están las cabeceras de seguridad
 (`X-Content-Type-Options: nosniff`, sin `X-Powered-By`) y, en los errores, la forma
-`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **147 peticiones y 645 aserciones**.
+`{ "error": { "codigo", "mensaje" } }` sin pilas de error. En total: **186 peticiones y 799 aserciones** (185 y 795 si ya
+hay una configuración de pagos: la petición que guarda la ficticia se omite con `pm.execution.skipRequest()`).
+
+**Pagos y datos reales:** la carpeta «Pagos» nunca cambia una configuración de pagos existente; la lee y trabaja con su
+porcentaje. Solo si no hay ninguna guarda una **ficticia** (nunca datos bancarios reales), que `npm run db:limpiar-pruebas`
+borra al terminar junto con los pagos y los comprobantes privados de los pedidos de prueba.
 
 Variables de colección que rellenan los scripts: `emailCliente` (generado en cada ejecución como
 `cliente+<marca de tiempo>@newman.creafacil.test`, el dominio reservado para los datos de prueba; ver

@@ -108,11 +108,15 @@ Tablas en `snake_case` (`@@map`/`@map`); ids UUID; importes en `Decimal(12,2)` (
 | `HistorialEstadoPedido` (`historial_estados_pedido`)           | estado anterior y nuevo, usuario, comentario, fecha                          | RF-13                    |
 | `Notificacion` (`notificaciones`)                              | tipo, título, mensaje, `leida`, referencia                                   | RF-20                    |
 | `DispositivoFcm` (`dispositivos_fcm`)                          | token FCM único y plataforma                                                 | RF-20, RNF-09            |
+| `ConfiguracionPagos` (`configuracion_pagos`)                   | una sola fila: cuenta, porcentaje del anticipo, plazo, política, quién       | v1.1, RNF-01             |
+| `Pago` (`pagos`)                                               | anticipo/saldo, método, monto exacto, estado, referencia, comprobante        | v1.1, RF-13, RF-23       |
 
 Enums: `Rol` (CLIENTE, ADMIN), `NivelComplejidad` (BAJA, MEDIA, ALTA), `EstadoCotizacion` y
 `EstadoSolicitud` (PENDIENTE, ENVIADA, ACEPTADA, RECHAZADA), `EstadoPedido` (PENDIENTE, EN_PROCESO,
 LISTO, ENTREGADO, CANCELADO), `TipoNotificacion` (COTIZACION_DISPONIBLE, PEDIDO_ACEPTADO,
-CAMBIO_ESTADO_PEDIDO, ENTREGA_PROXIMA) y `PlataformaDispositivo` (ANDROID, WEB, IOS).
+CAMBIO_ESTADO_PEDIDO, ENTREGA_PROXIMA) y `PlataformaDispositivo` (ANDROID, WEB, IOS). Pagos (v1.1):
+`TipoCuentaBancaria` (AHORROS, CORRIENTE), `TipoPago` (ANTICIPO, SALDO), `MetodoPago` (TRANSFERENCIA, EFECTIVO) y
+`EstadoPago` (PENDIENTE_REVISION, CONFIRMADO, RECHAZADO).
 
 Decisiones clave:
 
@@ -224,6 +228,13 @@ Las pruebas de integración leen `DATABASE_URL_TEST` de `.env.test` (ignorado po
 | GET    | `/api/v1/admin/solicitudes/:id`           | Bearer + ADMIN     | Detalle con cotización, desglose e imágenes (RF-21)         |
 | PATCH  | `/api/v1/admin/solicitudes/:id/responder` | Bearer + ADMIN     | Responder con precio una solicitud sin cotización (RF-11)   |
 | GET    | `/api/v1/archivos/solicitudes/:imagenId`  | Firma temporal     | Imagen privada en disco (enlace firmado que caduca)         |
+| GET    | `/api/v1/pedidos/:id/pago`                | Bearer + CLIENTE   | Montos, estado de pagos y cuenta del negocio (v1.1, RN-05)  |
+| POST   | `/api/v1/pedidos/:id/pagos`               | Bearer + CLIENTE   | Comprobante del anticipo por transferencia (v1.1)           |
+| GET    | `/api/v1/admin/configuracion-pagos`       | Bearer + ADMIN     | Cuenta y parámetros del anticipo (v1.1); también PUT        |
+| GET    | `/api/v1/admin/pagos`                     | Bearer + ADMIN     | Bandeja de pagos; confirmar / rechazar (v1.1)               |
+| GET    | `/api/v1/archivos/comprobantes/:pagoId`   | Firma temporal     | Comprobante privado en disco (enlace firmado que caduca)    |
+
+Lista completa de las rutas de pagos en la sección [Pagos](#pagos-borrador-dercas-v11-rf-12-rf-13-rf-23-rn-02-rn-05-rnf-01-rnf-04).
 
 `GET /api/v1/health` comprueba la base de datos con `SELECT 1` (rutas → controlador → servicio →
 repositorio). Si responde, devuelve **200**:
@@ -1358,6 +1369,117 @@ totalImagenes }` (las imágenes, en `/admin/solicitudes/:id`).
 Agenda principal y tentativa (RN-03) y avisos de cruces (Fase 5: RF-15, RF-17 a RF-19), notificaciones al cliente (Fase 6,
 RF-20), pagos y anticipo (4.4–4.7, a confirmar como RN-06) y las pantallas de la app y del panel (4.3a / 4.3b).
 
+## Pagos (borrador DERCAS v1.1; RF-12, RF-13, RF-23, RN-02, RN-05, RNF-01, RNF-04)
+
+Ampliación pedida por el profesor (`CONTEXTO/CAMBIOS_DERCAS_v1.1.md`, **borrador**). El sistema **no cobra ni mueve
+dinero**: solo **registra y verifica** pagos hechos fuera de la app (transferencia o efectivo). **Con migración aditiva**
+`20261211120000_pagos` (tras integrar: `npm run db:deploy`).
+
+**Qué se registra:** la cuenta del negocio (una sola), el anticipo (por defecto 50 %) y el saldo de cada pedido, con
+referencia y comprobante si es transferencia. **Qué no:** pasarela, tarjetas, cobros en línea, conexión con bancos,
+devoluciones automáticas, contabilidad ni impuestos, cancelaciones automáticas por plazo.
+
+### Endpoints
+
+| Método | Ruta                                                   | Quién   | Qué hace                                                                                    |
+| ------ | ------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/admin/configuracion-pagos`                    | ADMIN   | Configuración (sin configurar: `configurada: false`, Banco Pichincha y 50 % por defecto)    |
+| PUT    | `/api/v1/admin/configuracion-pagos`                    | ADMIN   | Reemplaza la configuración y guarda quién y cuándo                                          |
+| GET    | `/api/v1/pedidos/:id/pago`                             | CLIENTE | Montos, estados, cuenta (solo si debe algo), plazo, política y sus pagos (ajeno → 404)      |
+| POST   | `/api/v1/pedidos/:id/pagos`                            | CLIENTE | multipart `referencia`, `fechaPago`, `comprobante` (imagen) → anticipo PENDIENTE_REVISION   |
+| GET    | `/api/v1/pedidos/:id/pagos/:pagoId/comprobante`        | CLIENTE | Enlace temporal `{ url, caducaEn }` de SU comprobante                                       |
+| GET    | `/api/v1/admin/pedidos/:id/pago`                       | ADMIN   | Lo mismo que el cliente + cliente y pagos con `comentario`, `registradoPor`, `revisadoPor`  |
+| POST   | `/api/v1/admin/pedidos/:id/pagos/efectivo`             | ADMIN   | `{ tipo, monto, fechaPago, comentario? }` → CONFIRMADO (sin comprobante)                    |
+| POST   | `/api/v1/admin/pedidos/:id/pagos/transferencia`        | ADMIN   | `{ tipo, monto, fechaPago, referencia, comentario? }` → CONFIRMADO (verificada por ella)    |
+| GET    | `/api/v1/admin/pagos?estado&tipo&pagina&porPagina`     | ADMIN   | Bandeja con pedido, cliente y monto (con `estado=PENDIENTE_REVISION`, lo más antiguo antes) |
+| PATCH  | `/api/v1/admin/pagos/:id/confirmar`                    | ADMIN   | Solo desde PENDIENTE_REVISION (si no, 409); sin cuerpo                                      |
+| PATCH  | `/api/v1/admin/pagos/:id/rechazar`                     | ADMIN   | `{ motivo }` (5–500); solo desde PENDIENTE_REVISION (si no, 409)                            |
+| GET    | `/api/v1/admin/pagos/:id/comprobante`                  | ADMIN   | Enlace temporal del comprobante                                                             |
+| GET    | `/api/v1/archivos/comprobantes/:pagoId?caduca=&firma=` | enlace  | Sirve la imagen (disco) si la firma es válida y no ha caducado (403 si no)                  |
+| PATCH  | `/api/v1/admin/pedidos/:id/estado` (de la 4.2)         | ADMIN   | Con `estado: "ENTREGADO"` admite `pagoSaldo: { metodo, fechaPago, referencia? }`            |
+
+`PUT /admin/configuracion-pagos` (cuerpo estricto; lo que no se envía vuelve a su valor por defecto):
+
+```json
+{
+  "banco": "Banco Pichincha",
+  "tipoCuenta": "AHORROS",
+  "numeroCuenta": "0000000000",
+  "titular": "Titular de ejemplo",
+  "cedulaTitular": "1700000001",
+  "porcentajeAnticipo": 50,
+  "plazoAnticipoHoras": null,
+  "politicaDevolucion": null
+}
+```
+
+(Datos **ficticios**. Los reales los escribe la administradora desde el panel: **nunca** van en el código ni en el `.env`,
+porque el repositorio es público.) `numeroCuenta`: solo dígitos (6–20). `cedulaTitular`: cédula ecuatoriana validada
+(provincia 01–24 o 30, tercer dígito 0–5 y dígito verificador **módulo 10**). `porcentajeAnticipo`: entero 1–100.
+`plazoAnticipoHoras`: `null` (sin plazo) o entero 1–8760.
+
+### Montos (exactos, en el servidor)
+
+- `anticipo = precioAcordado × porcentaje / 100`, redondeado a centavos **half-up** (la mitad sube);
+  `saldo = precioAcordado − anticipo`. Se calculan con enteros de centavos (`bigint`), **nunca float**: 19.88 × 50 % = 9.94;
+  10.31 × 50 % = 5.16 y saldo 5.15; 0.01 × 50 % = 0.01 y saldo 0.00.
+- **El anticipo se FIJA al crear el pedido** (`pedidos.porcentaje_anticipo` y `monto_anticipo`) con el porcentaje vigente
+  (50 % si aún no hay configuración). Como RN-02: si después cambia el porcentaje, **no** altera los pedidos existentes. Los
+  pedidos anteriores a esta migración (anticipo `null`) se calculan con el porcentaje vigente y se fijan con su primer pago.
+- El cliente **nunca** envía el monto: el del comprobante es el anticipo exacto. El efectivo/transferencia que registra la
+  administradora debe ser **exactamente** el pendiente de ese tipo (si no, 400 en `monto`: «El monto debe ser exactamente
+  $ 5.16 (el anticipo pendiente del pedido).»).
+- Anticipo 0.00 (precios ínfimos con porcentajes bajos): no hay nada que pagar; se da por confirmado al crear el pedido.
+
+### Estados
+
+- Pago: `PENDIENTE_REVISION` → `CONFIRMADO` | `RECHAZADO` (con motivo). El efectivo y la transferencia que registra la
+  administradora nacen CONFIRMADOS.
+- Resumen del pedido: `estadoAnticipo` PENDIENTE | EN_REVISION | CONFIRMADO | NO_APLICA; `estadoSaldo` PENDIENTE | PAGADO |
+  NO_APLICA.
+- Todas las vistas de pedido (cliente y administradora, listado y detalle) añaden
+  `pagos: { porcentajeAnticipo, anticipo, saldo, estadoAnticipo, estadoSaldo, anticipoConfirmado, saldoPagado, totalPagado }`,
+  `ocupaAgenda`, `anticipoVenceEn` y `anticipoVencido`.
+- **Pago final al entregar** (d4 del borrador): `PATCH /admin/pedidos/:id/estado` con
+  `{ "estado": "ENTREGADO", "pagoSaldo": { "metodo": "TRANSFERENCIA", "fechaPago": "2026-12-11", "referencia": "123456" } }`
+  crea el pago SALDO CONFIRMADO por el monto exacto **en la misma transacción** (si el pago falla, el pedido no cambia).
+  `referencia` es obligatoria en transferencia y no se admite en efectivo; `pagoSaldo` solo con ENTREGADO (400). Sin
+  `pagoSaldo`, el saldo queda pendiente y se registra después. **No se bloquea** la entrega con el anticipo sin confirmar: la
+  respuesta trae `avisoPagos` (p. ej. «El anticipo de $ 4.50 no está confirmado.»), como RN-04: la encargada decide.
+- `fechaPago`: `AAAA-MM-DD`, no posterior a hoy (Ecuador) ni de hace más de un año. Pedido CANCELADO → no se registran pagos
+  (409).
+
+### Duplicados (409)
+
+La misma **referencia** (normalizada: sin espacios ni guiones y en mayúsculas, `ab-12 34` = `AB1234`) o el mismo **archivo**
+(huella **SHA-256** del archivo tal como se subió) no se aceptan dos veces entre pagos **no rechazados**. Tampoco dos
+anticipos o dos saldos vigentes en el mismo pedido. Lo garantizan índices únicos (`referencia_vigente`, `hash_vigente` y
+`pedido_id + tipo_vigente`, que se vacían al rechazar), así que también con peticiones **simultáneas** gana una sola y la otra
+recibe 409 con el motivo. Al rechazar un pago, su referencia y su archivo quedan libres para volver a enviarlos.
+
+### Privacidad (RN-05, RNF-01, RNF-04)
+
+- Los datos de la cuenta solo los ve el **cliente dueño** del pedido y solo mientras tenga el anticipo o el saldo pendiente
+  (en un pedido cancelado, no). No están en el catálogo ni en ninguna ruta pública. Sin configuración, el cliente recibe
+  `mensajeCuenta: "Los datos de pago aún no están disponibles; contacta por WhatsApp."`.
+- Los **comprobantes son archivos PRIVADOS** (como las imágenes de las solicitudes, 4.1): se procesan igual que las fotos
+  (2.8b: sin EXIF/GPS, ≤ 1280 px) y se guardan fuera de `/uploads` (disco `PRIVADOS_DIR`) o en Cloudinary «authenticated».
+  Solo el cliente dueño y la administradora obtienen un **enlace temporal** (`CLOUDINARY_URL_FIRMADA_SEGUNDOS`); la firma
+  HMAC usa un ámbito propio (`comprobante-pago`), así que un enlace de una imagen de solicitud no sirve para un comprobante.
+- El cliente no ve quién registró o revisó cada pago ni el `comentario` interno; sí ve el `motivoRechazo`.
+
+### RN-06 (propuesta del borrador)
+
+Al confirmar el anticipo (transferencia verificada o efectivo) se guarda `pedidos.anticipo_confirmado_en` y las vistas exponen
+`ocupaAgenda: true`. La agenda (Fase 5) usará ese dato; los pedidos sin anticipo confirmado serán **tentativos**.
+
+### Parámetros abiertos (sección 5 del borrador)
+
+- **Plazo del anticipo** (`plazoAnticipoHoras`, sin valor por defecto): si se configura, las vistas indican `anticipoVenceEn`
+  y `anticipoVencido` (pasó el plazo desde la creación del pedido sin anticipo confirmado). **Solo avisa**: no cancela nada.
+- **Política de devolución** (`politicaDevolucion`): texto que se muestra al cliente. Las devoluciones las registra la
+  administradora como decida; el sistema no las automatiza.
+
 ## Formato de errores
 
 Todas las respuestas de error son JSON con la misma forma (RNF-02). `detalles` solo aparece si hay:
@@ -1553,6 +1675,10 @@ Protecciones (`scripts/limpieza-datos-prueba.ts`, con pruebas en Vitest):
   se cortara antes de restaurar y la vigente fuera la marca, la limpieza crea una versión nueva con los valores de
   la última versión real. Queda en el historial una versión por ejecución con los **mismos** valores que la
   vigente anterior (no se puede evitar sin editar versiones, que nunca se editan).
+- **Pagos (4.4):** borra los pagos de los pedidos de los clientes de prueba **antes** que sus pedidos y, después de
+  confirmar, sus **comprobantes privados**. La carpeta «Pagos» **nunca sobrescribe** una configuración de pagos existente:
+  si no hay ninguna, crea una **ficticia** (titular `[newman] …` y cuenta `0000000000`) y la limpieza la borra. Solo se
+  borra si se cumplen las dos marcas; una configuración real nunca se toca.
 
 No hay ningún endpoint HTTP para borrar usuarios: no es un requisito del DERCAS y sería una superficie de
 ataque innecesaria. La limpieza es una herramienta de desarrollo que vive en `scripts/` (fuera de `src/` y de

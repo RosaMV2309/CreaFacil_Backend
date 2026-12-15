@@ -7589,6 +7589,1910 @@
       ]
     },
     {
+      "name": "Pagos",
+      "description": "Pagos (4.4–4.5, borrador DERCAS v1.1): configuración de la cuenta (solo FICTICIA y solo si no hay una real), anticipo por transferencia con comprobante PRIVADO, duplicados bloqueados, verificación, efectivo y pago final al entregar. El sistema no cobra: solo registra.",
+      "item": [
+        {
+          "name": "Preparar: leer la configuración de pagos (200; la real NO se modifica)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Día de hoy en Ecuador (UTC−5) para la fecha del pago y las fechas del pedido.",
+                  "const hoy = new Date(Date.now() - 5 * 3600000);",
+                  "const dia = function (dias) { return new Date(hoy.getTime() + dias * 86400000).toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('fechaPagoHoy', dia(0));",
+                  "pm.collectionVariables.set('fechaInicioPagos', dia(1));",
+                  "pm.collectionVariables.set('fechaEntregaPagos', dia(5));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const c = pm.response.json();",
+                  "pm.collectionVariables.set('configPagosExistia', String(c.configurada));",
+                  "pm.collectionVariables.set('porcentajeAnticipo', String(c.porcentajeAnticipo));",
+                  "pm.test('forma de la configuración (Banco Pichincha por defecto, porcentaje 1–100)', function () {",
+                  "    pm.expect(c).to.have.all.keys('configurada', 'banco', 'tipoCuenta', 'numeroCuenta', 'titular', 'cedulaTitular', 'porcentajeAnticipo', 'plazoAnticipoHoras', 'politicaDevolucion', 'actualizadaPor', 'actualizadaEn');",
+                  "    pm.expect(c.porcentajeAnticipo).to.be.within(1, 100);",
+                  "    if (!c.configurada) { pm.expect(c.banco).to.eql('Banco Pichincha'); }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-pagos"]
+            },
+            "description": "Pagos (borrador DERCAS v1.1). Si la administradora ya configuró la cuenta real, la colección NO la cambia: solo la usa. Si no hay ninguna, se guarda una FICTICIA (titular «[newman] …», cuenta 0000000000) que `npm run db:limpiar-pruebas` borra al terminar."
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: guardar con una cédula inválida (400; no cambia nada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('error en cedulaTitular (dígito verificador)', function () {",
+                  "    pm.expect(pm.response.json().error.detalles.map(function (d) { return d.campo; })).to.include('cedulaTitular');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-pagos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipoCuenta\": \"AHORROS\",\n  \"numeroCuenta\": \"0000000000\",\n  \"titular\": \"[newman] Titular ficticio de prueba\",\n  \"cedulaTitular\": \"1700000002\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: guardar la configuración FICTICIA (200; se omite si ya hay una real)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// NUNCA se sobrescribe una configuración real: si ya existía, esta petición no se envía.",
+                  "if (pm.collectionVariables.get('configPagosExistia') === 'true') {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const c = pm.response.json();",
+                  "pm.collectionVariables.set('porcentajeAnticipo', String(c.porcentajeAnticipo));",
+                  "pm.test('configurada, con quién y cuándo la cambió', function () {",
+                  "    pm.expect(c.configurada).to.be.true;",
+                  "    pm.expect(c.banco).to.eql('Banco Pichincha');",
+                  "    pm.expect(c.actualizadaPor).to.have.property('id');",
+                  "    pm.expect(c.actualizadaEn).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-pagos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipoCuenta\": \"AHORROS\",\n  \"numeroCuenta\": \"0000000000\",\n  \"titular\": \"[newman] Titular ficticio de prueba\",\n  \"cedulaTitular\": \"1700000001\",\n  \"porcentajeAnticipo\": 50,\n  \"plazoAnticipoHoras\": null,\n  \"politicaDevolucion\": \"[newman] Política ficticia de prueba.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: configuración de pagos con el token del cliente (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/configuracion-pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "configuracion-pagos"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: cotización 1 para pagos (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idCotizacionPago1', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"BAJA\",\n  \"cantidad\": 1,\n  \"detallesDiseno\": \"Piñata para la prueba de pagos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: enviar la cotización 1 con precio final 10.31 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacionPago1}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacionPago1}}", "enviar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": \"10.31\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: aceptar la cotización 1 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacionPago1}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacionPago1}}", "aceptar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: convertir la cotización 1 en pedido (201, anticipo fijado)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.collectionVariables.set('idPedidoPago1', p.id);",
+                  "// Anticipo esperado con centavos ENTEROS y redondeo half-up (sin float).",
+                  "const centavos = Math.round(Number(p.precioAcordado) * 100);",
+                  "const porcentaje = Number(pm.collectionVariables.get('porcentajeAnticipo'));",
+                  "const anticipo = Math.floor((centavos * porcentaje + 50) / 100);",
+                  "const texto = function (c) { return Math.floor(c / 100) + '.' + String(c % 100).padStart(2, '0'); };",
+                  "pm.collectionVariables.set('anticipoPago1', texto(anticipo));",
+                  "pm.collectionVariables.set('saldoPago1', texto(centavos - anticipo));",
+                  "pm.test('precio 10.31; anticipo + saldo = precio; aún no ocupa la agenda (RN-06)', function () {",
+                  "    pm.expect(p.precioAcordado).to.eql('10.31');",
+                  "    pm.expect(p.pagos.anticipo).to.eql(texto(anticipo));",
+                  "    pm.expect(p.pagos.saldo).to.eql(texto(centavos - anticipo));",
+                  "    pm.expect(p.pagos.estadoAnticipo).to.eql('PENDIENTE');",
+                  "    pm.expect(p.ocupaAgenda).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionPago1}}\",\n  \"fechaInicio\": \"{{fechaInicioPagos}}\",\n  \"fechaEntregaPrevista\": \"{{fechaEntregaPagos}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver los datos de pago de mi pedido (200, cuenta solo para el dueño)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const v = pm.response.json();",
+                  "pm.test('montos exactos del servidor y anticipo pendiente', function () {",
+                  "    pm.expect(v.anticipo).to.eql(pm.collectionVariables.get('anticipoPago1'));",
+                  "    pm.expect(v.saldo).to.eql(pm.collectionVariables.get('saldoPago1'));",
+                  "    pm.expect(v.estadoAnticipo).to.eql('PENDIENTE');",
+                  "    pm.expect(v.estadoSaldo).to.eql('PENDIENTE');",
+                  "    pm.expect(v.puedeSubirComprobante).to.be.true;",
+                  "    pm.expect(v.pagosRegistrados).to.eql([]);",
+                  "});",
+                  "pm.test('la cuenta del negocio (sin mostrar sus datos en el informe)', function () {",
+                  "    pm.expect(v.cuenta).to.have.all.keys('banco', 'tipoCuenta', 'numeroCuenta', 'titular', 'cedulaTitular');",
+                  "    pm.expect(v.mensajeCuenta).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pago",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pago"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Datos de pago de un pedido ajeno (404, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtroCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pago",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pago"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Datos de pago sin sesión (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pago",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pago"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Subir el comprobante sin imagen (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('error en el campo comprobante', function () {",
+                  "    pm.expect(pm.response.json().error.detalles[0].campo).to.eql('comprobante');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pagos"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "referencia",
+                  "value": "NM-SIN-IMAGEN",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaPago",
+                  "value": "{{fechaPagoHoy}}",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Subir el comprobante del anticipo (201, en revisión; monto del servidor)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Referencia única por ejecución (en minúsculas y con espacios: la API la normaliza).",
+                  "pm.collectionVariables.set('referenciaPago', 'nm ' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const v = pm.response.json();",
+                  "const pago = v.pagosRegistrados[0];",
+                  "pm.collectionVariables.set('idPagoAnticipo', pago.id);",
+                  "pm.test('PENDIENTE_REVISION por el anticipo exacto, referencia normalizada', function () {",
+                  "    pm.expect(v.estadoAnticipo).to.eql('EN_REVISION');",
+                  "    pm.expect(v.puedeSubirComprobante).to.be.false;",
+                  "    pm.expect(pago.estado).to.eql('PENDIENTE_REVISION');",
+                  "    pm.expect(pago.monto).to.eql(pm.collectionVariables.get('anticipoPago1'));",
+                  "    pm.expect(pago.referencia).to.eql(pm.collectionVariables.get('referenciaPago').replace(/\\s/g, '').toUpperCase());",
+                  "    pm.expect(pago.tieneComprobante).to.be.true;",
+                  "    pm.expect(pago).to.not.have.property('registradoPor');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pagos"]
+            },
+            "description": "multipart/form-data: referencia, fechaPago (AAAA-MM-DD) y el archivo «comprobante». El monto NO se envía: es el anticipo exacto que calcula el servidor. El archivo se guarda PRIVADO.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "referencia",
+                  "value": "{{referenciaPago}}",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaPago",
+                  "value": "{{fechaPagoHoy}}",
+                  "type": "text"
+                },
+                {
+                  "key": "comprobante",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-prueba.png",
+                  "description": "Imagen del comprobante (JPG, PNG o WebP, hasta FOTO_MAX_MB). En Postman: elige un archivo de tu PC."
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Subir otro comprobante mientras el anterior está en revisión (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pagos"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "referencia",
+                  "value": "NM-OTRA-{{referenciaPago}}",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaPago",
+                  "value": "{{fechaPagoHoy}}",
+                  "type": "text"
+                },
+                {
+                  "key": "comprobante",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-prueba.png",
+                  "description": "Imagen del comprobante (JPG, PNG o WebP, hasta FOTO_MAX_MB). En Postman: elige un archivo de tu PC."
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: cotización 2 para pagos (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idCotizacionPago2', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"BAJA\",\n  \"cantidad\": 1,\n  \"detallesDiseno\": \"Piñata para la prueba de pagos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: enviar la cotización 2 con precio final 19.88 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacionPago2}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacionPago2}}", "enviar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": \"19.88\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: aceptar la cotización 2 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacionPago2}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacionPago2}}", "aceptar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: convertir la cotización 2 en pedido (201, anticipo fijado)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.collectionVariables.set('idPedidoPago2', p.id);",
+                  "// Anticipo esperado con centavos ENTEROS y redondeo half-up (sin float).",
+                  "const centavos = Math.round(Number(p.precioAcordado) * 100);",
+                  "const porcentaje = Number(pm.collectionVariables.get('porcentajeAnticipo'));",
+                  "const anticipo = Math.floor((centavos * porcentaje + 50) / 100);",
+                  "const texto = function (c) { return Math.floor(c / 100) + '.' + String(c % 100).padStart(2, '0'); };",
+                  "pm.collectionVariables.set('anticipoPago2', texto(anticipo));",
+                  "pm.collectionVariables.set('saldoPago2', texto(centavos - anticipo));",
+                  "pm.test('precio 19.88; anticipo + saldo = precio; aún no ocupa la agenda (RN-06)', function () {",
+                  "    pm.expect(p.precioAcordado).to.eql('19.88');",
+                  "    pm.expect(p.pagos.anticipo).to.eql(texto(anticipo));",
+                  "    pm.expect(p.pagos.saldo).to.eql(texto(centavos - anticipo));",
+                  "    pm.expect(p.pagos.estadoAnticipo).to.eql('PENDIENTE');",
+                  "    pm.expect(p.ocupaAgenda).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionPago2}}\",\n  \"fechaInicio\": \"{{fechaInicioPagos}}\",\n  \"fechaEntregaPrevista\": \"{{fechaEntregaPagos}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Duplicado: la misma referencia escrita distinto en otro pedido (409)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// La misma referencia en MAYÚSCULAS y con guiones: normalizada es idéntica.",
+                  "pm.collectionVariables.set('referenciaDuplicada', pm.collectionVariables.get('referenciaPago').toUpperCase().replace(' ', '-'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('explica que la referencia ya está registrada', function () {",
+                  "    pm.expect(pm.response.json().error.mensaje).to.match(/referencia de transferencia ya está registrada/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago2}}/pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago2}}", "pagos"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "referencia",
+                  "value": "{{referenciaDuplicada}}",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaPago",
+                  "value": "{{fechaPagoHoy}}",
+                  "type": "text"
+                },
+                {
+                  "key": "comprobante",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-prueba.png",
+                  "description": "Imagen del comprobante (JPG, PNG o WebP, hasta FOTO_MAX_MB). En Postman: elige un archivo de tu PC."
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Duplicado: el mismo archivo con otra referencia (409, SHA-256)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('explica que el comprobante ya se subió', function () {",
+                  "    pm.expect(pm.response.json().error.mensaje).to.match(/comprobante ya se subió/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago2}}/pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago2}}", "pagos"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "referencia",
+                  "value": "NM-ARCHIVO-{{referenciaPago}}",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaPago",
+                  "value": "{{fechaPagoHoy}}",
+                  "type": "text"
+                },
+                {
+                  "key": "comprobante",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-prueba.png",
+                  "description": "Imagen del comprobante (JPG, PNG o WebP, hasta FOTO_MAX_MB). En Postman: elige un archivo de tu PC."
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Enlace temporal de mi comprobante (200, privado)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const e = pm.response.json();",
+                  "pm.collectionVariables.set('urlComprobante', e.url);",
+                  "pm.test('enlace firmado que caduca (nunca /uploads)', function () {",
+                  "    pm.expect(e.url).to.match(/\\/api\\/v1\\/archivos\\/comprobantes\\/[0-9a-f-]{36}\\?caduca=\\d+&firma=[\\w-]{43}$|^https:\\/\\//);",
+                  "    pm.expect(e.url).to.not.include('/uploads/');",
+                  "    pm.expect(Date.parse(e.caducaEn)).to.be.above(Date.now());",
+                  "    pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pagos/{{idPagoAnticipo}}/comprobante",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pagos", "{{idPagoAnticipo}}", "comprobante"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Abrir el comprobante con el enlace, sin sesión (200, imagen privada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('imagen con caché privada', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.match(/^image\\/(jpeg|webp)$/);",
+                  "    pm.expect(pm.response.headers.get('Cache-Control')).to.match(/^private, max-age=\\d+$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{urlComprobante}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Abrir el comprobante con la firma alterada (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('PROHIBIDO', function () { pm.expect(pm.response.json().error.codigo).to.eql('PROHIBIDO'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/archivos/comprobantes/{{idPagoAnticipo}}?caduca=4102444800&firma=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "host": ["{{baseUrl}}"],
+              "path": ["archivos", "comprobantes", "{{idPagoAnticipo}}"],
+              "query": [
+                {
+                  "key": "caduca",
+                  "value": "4102444800"
+                },
+                {
+                  "key": "firma",
+                  "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Enlace del comprobante con otro cliente (404, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtroCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pagos/{{idPagoAnticipo}}/comprobante",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pagos", "{{idPagoAnticipo}}", "comprobante"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: bandeja de comprobantes por revisar (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const fila = pm.response.json().datos.find(function (p) { return p.id === pm.collectionVariables.get('idPagoAnticipo'); });",
+                  "pm.test('el comprobante con su pedido, su cliente y el monto', function () {",
+                  "    pm.expect(fila.estado).to.eql('PENDIENTE_REVISION');",
+                  "    pm.expect(fila.monto).to.eql(pm.collectionVariables.get('anticipoPago1'));",
+                  "    pm.expect(fila.pedido.id).to.eql(pm.collectionVariables.get('idPedidoPago1'));",
+                  "    pm.expect(fila.cliente.email).to.eql(pm.collectionVariables.get('emailCliente'));",
+                  "    pm.expect(fila.tieneComprobante).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pagos?estado=PENDIENTE_REVISION&pagina=1&porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pagos"],
+              "query": [
+                {
+                  "key": "estado",
+                  "value": "PENDIENTE_REVISION"
+                },
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: pagos con el token del cliente (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pagos"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: rechazar sin motivo (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pagos/{{idPagoAnticipo}}/rechazar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pagos", "{{idPagoAnticipo}}", "rechazar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: confirmar el anticipo (200, el pedido ocupa la agenda, RN-06)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('CONFIRMADO y revisado por la administradora', function () {",
+                  "    pm.expect(p.estado).to.eql('CONFIRMADO');",
+                  "    pm.expect(p.revisadoPor).to.have.property('id');",
+                  "    pm.expect(p.revisadoEn).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pagos/{{idPagoAnticipo}}/confirmar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pagos", "{{idPagoAnticipo}}", "confirmar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: confirmar otra vez (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pagos/{{idPagoAnticipo}}/confirmar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pagos", "{{idPagoAnticipo}}", "confirmar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Mi pedido ocupa la agenda con el anticipo confirmado (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('ocupaAgenda y resumen de pagos', function () {",
+                  "    pm.expect(p.ocupaAgenda).to.be.true;",
+                  "    pm.expect(p.pagos.anticipoConfirmado).to.be.true;",
+                  "    pm.expect(p.pagos.saldoPagado).to.be.false;",
+                  "    pm.expect(p.pagos.totalPagado).to.eql(pm.collectionVariables.get('anticipoPago1'));",
+                  "    pm.expect(p.anticipoVencido).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: efectivo del saldo con un monto distinto (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('el monto debe ser exactamente el saldo', function () {",
+                  "    pm.expect(pm.response.json().error.detalles[0].campo).to.eql('monto');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoPago1}}/pagos/efectivo",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoPago1}}", "pagos", "efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo\": \"SALDO\",\n  \"monto\": \"0.01\",\n  \"fechaPago\": \"{{fechaPagoHoy}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: pasar el pedido a EN_PROCESO (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoPago1}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoPago1}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_PROCESO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: pasar el pedido a LISTO (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoPago1}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoPago1}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"LISTO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: entregar con el pago final en efectivo (200, misma transacción)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const p = pm.response.json();",
+                  "pm.test('ENTREGADO con el saldo pagado y sin avisos', function () {",
+                  "    pm.expect(p.estado).to.eql('ENTREGADO');",
+                  "    pm.expect(p.pagos.saldoPagado).to.be.true;",
+                  "    pm.expect(p.avisoPagos).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoPago1}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoPago1}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"ENTREGADO\",\n  \"comentario\": \"Entregado y pagado en el local\",\n  \"pagoSaldo\": { \"metodo\": \"EFECTIVO\", \"fechaPago\": \"{{fechaPagoHoy}}\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver los datos de pago con todo pagado (200, ya sin la cuenta)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const v = pm.response.json();",
+                  "pm.test('anticipo confirmado, saldo pagado y cuenta oculta', function () {",
+                  "    pm.expect(v.estadoAnticipo).to.eql('CONFIRMADO');",
+                  "    pm.expect(v.estadoSaldo).to.eql('PAGADO');",
+                  "    pm.expect(v.cuenta).to.be.null;",
+                  "    pm.expect(v.pagosRegistrados).to.have.lengthOf(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago1}}/pago",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago1}}", "pago"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: anticipo del segundo pedido en efectivo con el monto exacto (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const v = pm.response.json();",
+                  "pm.collectionVariables.set('idPagoEfectivo', v.pagosRegistrados[0].id);",
+                  "pm.test('CONFIRMADO directo, sin comprobante, y ocupa la agenda', function () {",
+                  "    pm.expect(v.estadoAnticipo).to.eql('CONFIRMADO');",
+                  "    pm.expect(v.ocupaAgenda).to.be.true;",
+                  "    pm.expect(v.pagosRegistrados[0].metodo).to.eql('EFECTIVO');",
+                  "    pm.expect(v.pagosRegistrados[0].tieneComprobante).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoPago2}}/pagos/efectivo",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoPago2}}", "pagos", "efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo\": \"ANTICIPO\",\n  \"monto\": \"{{anticipoPago2}}\",\n  \"fechaPago\": \"{{fechaPagoHoy}}\",\n  \"comentario\": \"Efectivo recibido en el local\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: rechazar un pago ya confirmado (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pagos/{{idPagoEfectivo}}/rechazar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pagos", "{{idPagoEfectivo}}", "rechazar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"Prueba de rechazo tardío\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: cancelar el segundo pedido (200, sin avisos de pagos)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('sin avisos de pagos al cancelar', function () {",
+                  "    pm.expect(pm.response.json().avisoPagos).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoPago2}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoPago2}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"CANCELADO\",\n  \"comentario\": \"Cancelado en la prueba de pagos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Subir un comprobante a un pedido cancelado (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoPago2}}/pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoPago2}}", "pagos"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "referencia",
+                  "value": "NM-CANCELADO-{{referenciaPago}}",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaPago",
+                  "value": "{{fechaPagoHoy}}",
+                  "type": "text"
+                },
+                {
+                  "key": "comprobante",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-prueba.png",
+                  "description": "Imagen del comprobante (JPG, PNG o WebP, hasta FOTO_MAX_MB). En Postman: elige un archivo de tu PC."
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Errores",
       "description": "Contrato de errores de la API: siempre JSON con `{ error: { codigo, mensaje, detalles? } }` y el código HTTP correcto (RNF-02). Los 401 de autenticación están en la carpeta Autenticación; los 403 por rol llegarán en la subfase 1.2 (RF-02).",
       "item": [
@@ -8051,6 +9955,96 @@
     {
       "key": "idPedido2",
       "value": ""
+    },
+    {
+      "key": "configPagosExistia",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "porcentajeAnticipo",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fechaPagoHoy",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fechaInicioPagos",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fechaEntregaPagos",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idCotizacionPago1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idPedidoPago1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "anticipoPago1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "saldoPago1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idCotizacionPago2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idPedidoPago2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "anticipoPago2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "saldoPago2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "referenciaPago",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "referenciaDuplicada",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idPagoAnticipo",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "urlComprobante",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idPagoEfectivo",
+      "value": "",
+      "type": "string"
     }
   ]
 }

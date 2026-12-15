@@ -165,6 +165,7 @@ describe('describirResultado y describirBaseDatos', () => {
         solicitudes: 0,
         pedidos: 0,
         historialPedidos: 0,
+        pagos: 0,
         servicios: 0,
         fotos: 0,
         archivos: 0,
@@ -202,6 +203,7 @@ describe('describirResultado y describirBaseDatos', () => {
         solicitudes: 4,
         pedidos: 5,
         historialPedidos: 6,
+        pagos: 7,
         servicios: 1,
         fotos: 3,
         archivos: 2,
@@ -211,7 +213,7 @@ describe('describirResultado y describirBaseDatos', () => {
     });
     expect(lineas.at(-1)).toBe(
       'Borrados: 2 usuarios, 3 cotizaciones, 4 solicitudes, 5 pedidos, 6 cambios de estado, ' +
-        '1 servicios, 3 fotos (2 archivos), 1 categorías y 2 materiales.',
+        '7 pagos, 1 servicios, 3 fotos (2 archivos), 1 categorías y 2 materiales.',
     );
   });
 
@@ -229,6 +231,7 @@ describe('describirResultado y describirBaseDatos', () => {
         solicitudes: 0,
         pedidos: 0,
         historialPedidos: 0,
+        pagos: 0,
         servicios: 1,
         fotos: 1,
         archivos: 0,

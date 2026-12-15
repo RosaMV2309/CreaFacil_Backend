@@ -75,6 +75,31 @@ enum TipoNotificacion {
   ENTREGA_PROXIMA
 }
 
+/// Pagos (borrador DERCAS v1.1): tipo de la cuenta bancaria del negocio.
+enum TipoCuentaBancaria {
+  AHORROS
+  CORRIENTE
+}
+
+/// Pagos (v1.1): anticipo (por defecto 50 %) y saldo al entregar.
+enum TipoPago {
+  ANTICIPO
+  SALDO
+}
+
+/// Pagos (v1.1): el sistema NO cobra; solo registra transferencias y efectivo recibidos fuera de la app.
+enum MetodoPago {
+  TRANSFERENCIA
+  EFECTIVO
+}
+
+/// Pagos (v1.1): pendiente de revisión → confirmado | rechazado.
+enum EstadoPago {
+  PENDIENTE_REVISION
+  CONFIRMADO
+  RECHAZADO
+}
+
 /// RF-24, RNF-09: plataforma del dispositivo registrado para FCM.
 enum PlataformaDispositivo {
   ANDROID
@@ -107,6 +132,9 @@ model Usuario {
   notificaciones        Notificacion[]
   dispositivos          DispositivoFcm[]
   configuracionesPrecio ConfiguracionPrecios[]
+  configuracionesPago   ConfiguracionPagos[]
+  pagosRegistrados      Pago[]                  @relation("PagoRegistradoPor")
+  pagosRevisados        Pago[]                  @relation("PagoRevisadoPor")
 
   @@index([rol])
   @@map("usuarios")
@@ -378,6 +406,13 @@ model Pedido {
   notas                String?
   /// RF-23: fecha real de entrega para el reporte de ingresos registrados.
   entregadoEn          DateTime?    @map("entregado_en") @db.Timestamptz(3)
+  /// Pagos (v1.1): porcentaje y monto del anticipo FIJADOS al crear el pedido (como RN-02: si la
+  /// administradora cambia después el porcentaje, no altera los pedidos existentes). Nulos solo en
+  /// pedidos anteriores a los pagos: se fijan al registrar su primer pago.
+  porcentajeAnticipo   Int?         @map("porcentaje_anticipo")
+  montoAnticipo        Decimal?     @map("monto_anticipo") @db.Decimal(12, 2)
+  /// RN-06 (propuesta v1.1): cuándo se confirmó el anticipo; con valor, el pedido ocupa la agenda.
+  anticipoConfirmadoEn DateTime?    @map("anticipo_confirmado_en") @db.Timestamptz(3)
   createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -385,6 +420,7 @@ model Pedido {
   solicitud  Solicitud?              @relation(fields: [solicitudId], references: [id], onDelete: Restrict)
   cotizacion Cotizacion?             @relation(fields: [cotizacionId], references: [id], onDelete: Restrict)
   historial  HistorialEstadoPedido[]
+  pagos      Pago[]
 
   @@index([clienteId, createdAt])
   @@index([estado])
@@ -410,6 +446,76 @@ model HistorialEstadoPedido {
 
   @@index([pedidoId, fecha])
   @@map("historial_estados_pedido")
+}
+
+// ---------------------------------------------------------------------------
+// Pagos (borrador DERCAS v1.1; RF-12, RF-13, RF-23, RN-02, RN-05, RNF-01, RNF-04)
+// El sistema NO cobra ni mueve dinero: solo registra y verifica pagos hechos fuera de la app.
+// ---------------------------------------------------------------------------
+
+/// Cuenta bancaria del negocio y parámetros del anticipo. UNA sola fila (id = 1, CHECK en SQL).
+/// Los datos reales los escribe la administradora desde el panel: nunca van en el código.
+model ConfiguracionPagos {
+  id                 Int                @id @default(1)
+  banco              String             @default("Banco Pichincha") @db.VarChar(80)
+  tipoCuenta         TipoCuentaBancaria @map("tipo_cuenta")
+  /// Solo dígitos (CHECK en SQL).
+  numeroCuenta       String             @map("numero_cuenta") @db.VarChar(20)
+  titular            String             @db.VarChar(120)
+  /// Cédula ecuatoriana de 10 dígitos (el dígito verificador lo valida la API).
+  cedulaTitular      String             @map("cedula_titular") @db.VarChar(10)
+  /// Porcentaje entero del anticipo (1 a 100).
+  porcentajeAnticipo Int                @default(50) @map("porcentaje_anticipo")
+  /// Plazo para pagar el anticipo desde la creación del pedido; nulo = sin plazo. Solo avisa.
+  plazoAnticipoHoras Int?               @map("plazo_anticipo_horas")
+  politicaDevolucion String?            @map("politica_devolucion")
+  /// Administradora que hizo el último cambio.
+  actualizadaPorId   String?            @map("actualizada_por_id") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  actualizadaPor Usuario? @relation(fields: [actualizadaPorId], references: [id], onDelete: SetNull)
+
+  @@map("configuracion_pagos")
+}
+
+/// Pago registrado de un pedido (anticipo o saldo), por transferencia o en efectivo.
+model Pago {
+  id                String     @id @default(uuid()) @db.Uuid
+  pedidoId          String     @map("pedido_id") @db.Uuid
+  tipo              TipoPago
+  metodo            MetodoPago
+  /// Monto exacto que fija el servidor (anticipo o saldo del pedido).
+  monto             Decimal    @db.Decimal(12, 2)
+  estado            EstadoPago @default(PENDIENTE_REVISION)
+  /// Referencia de la transferencia NORMALIZADA (sin espacios ni guiones, en mayúsculas).
+  referencia        String?    @db.VarChar(40)
+  /// Huella SHA-256 (hex) del archivo del comprobante tal como lo subió el cliente.
+  hashComprobante   String?    @map("hash_comprobante") @db.VarChar(64)
+  /// Referencia del archivo PRIVADO del comprobante en el almacenamiento.
+  claveComprobante  String?    @map("clave_comprobante") @db.VarChar(300)
+  fechaPago         DateTime   @map("fecha_pago") @db.Date
+  comentario        String?
+  motivoRechazo     String?    @map("motivo_rechazo")
+  registradoPorId   String     @map("registrado_por_id") @db.Uuid
+  revisadoPorId     String?    @map("revisado_por_id") @db.Uuid
+  revisadoEn        DateTime?  @map("revisado_en") @db.Timestamptz(3)
+  /// Copias que solo tienen valor mientras el pago NO está rechazado. Sus índices únicos impiden
+  /// (también con peticiones simultáneas) repetir una referencia o un archivo, o tener dos
+  /// anticipos o dos saldos vigentes en el mismo pedido. Al rechazar se ponen a NULL.
+  referenciaVigente String?    @unique @map("referencia_vigente") @db.VarChar(40)
+  hashVigente       String?    @unique @map("hash_vigente") @db.VarChar(64)
+  tipoVigente       TipoPago?  @map("tipo_vigente")
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  pedido        Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  registradoPor Usuario  @relation("PagoRegistradoPor", fields: [registradoPorId], references: [id], onDelete: Restrict)
+  revisadoPor   Usuario? @relation("PagoRevisadoPor", fields: [revisadoPorId], references: [id], onDelete: SetNull)
+
+  @@unique([pedidoId, tipoVigente])
+  @@index([estado, createdAt])
+  @@map("pagos")
 }
 
 // ---------------------------------------------------------------------------
