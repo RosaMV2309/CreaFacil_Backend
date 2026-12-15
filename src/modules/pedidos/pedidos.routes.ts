@@ -5,6 +5,8 @@ import { crearAuth } from '../../shared/middlewares/auth.js';
 import { requireRole } from '../../shared/middlewares/require-role.js';
 import { validate } from '../../shared/middlewares/validate.js';
 import type { ServicioTokens } from '../../shared/security/tokens.js';
+import { crearModuloAgenda } from '../agenda/agenda.routes.js';
+import type { ComprobadorAgenda } from '../agenda/agenda.service.js';
 import { crearPedidosController } from './pedidos.controller.js';
 import { crearPedidosRepository } from './pedidos.repository.js';
 import {
@@ -17,9 +19,12 @@ import {
 } from './pedidos.schemas.js';
 import { crearPedidosService } from './pedidos.service.js';
 
-function crearControlador(prisma: PrismaClient) {
+function crearControlador(prisma: PrismaClient, agenda?: ComprobadorAgenda) {
   return crearPedidosController(
-    crearPedidosService({ repositorio: crearPedidosRepository(prisma) }),
+    crearPedidosService({
+      repositorio: crearPedidosRepository(prisma),
+      agenda: agenda ?? crearModuloAgenda(prisma),
+    }),
   );
 }
 
@@ -37,11 +42,11 @@ export function crearPedidosRouter(prisma: PrismaClient, tokens: ServicioTokens)
 }
 
 /**
- * Pedidos de la administradora en `/api/v1/admin/pedidos` (RF-12, RF-13, RF-16).
+ * Pedidos de la administradora en `/api/v1/admin/pedidos` (RF-12, RF-13, RF-16; aviso de agenda RF-18).
  * NO añade auth ni requireRole: los aplica UNA vez el grupo `/admin` (MODULOS_ADMIN).
  */
-export function crearPedidosAdminRouter(prisma: PrismaClient): Router {
-  const controlador = crearControlador(prisma);
+export function crearPedidosAdminRouter(prisma: PrismaClient, agenda?: ComprobadorAgenda): Router {
+  const controlador = crearControlador(prisma, agenda);
   const router = Router();
   router.post('/', validate(esquemasCrear), controlador.crear);
   router.get('/', validate(esquemasListarAdmin), controlador.listarAdmin);

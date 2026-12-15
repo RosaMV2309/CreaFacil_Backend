@@ -6,6 +6,7 @@ import type { DependenciasApp } from './app.js';
 import { NOMBRE_API, VERSION_API } from './config/app-info.js';
 import type { Env } from './config/env.js';
 import { crearAdminRouter } from './modules/admin/admin.routes.js';
+import { crearModuloAgenda } from './modules/agenda/agenda.routes.js';
 import { crearAuthRouter } from './modules/auth/auth.routes.js';
 import { crearCatalogoRouter } from './modules/catalogo/catalogo.routes.js';
 import { crearCotizacionesRouter } from './modules/cotizaciones/cotizaciones.routes.js';
@@ -98,6 +99,12 @@ export function crearRouterApi(
   router.use('/archivos', crearArchivosPrivadosRouter(solicitudes.servicio));
   // Pedidos (4.2, RF-14): el cliente consulta los suyos; la administradora los gestiona en /admin/pedidos.
   router.use('/pedidos', crearPedidosRouter(dependencias.prisma, tokens));
+  // Agenda (5.1: RF-15, RF-17, RF-18, RF-19). La usan /admin/agenda, los pedidos y los pagos para
+  // avisar de cruces (RN-04: solo avisa). RN-06 (propuesta v1.1) se activa con AGENDA_EXIGIR_ANTICIPO.
+  const agenda = crearModuloAgenda(dependencias.prisma, {
+    exigirAnticipo: env.AGENDA_EXIGIR_ANTICIPO,
+    rangoMaximoDias: env.AGENDA_RANGO_MAX_DIAS,
+  });
   // Pagos (4.4–4.5, borrador v1.1): el cliente ve los datos de pago de SU pedido y sube el
   // comprobante del anticipo; los comprobantes son PRIVADOS (enlace firmado y temporal).
   const pagos = crearModuloPagos(dependencias.prisma, dependencias.almacenamiento, {
@@ -105,6 +112,7 @@ export function crearRouterApi(
     urlBase: env.PUBLIC_BASE_URL,
     secreto: secretoEnlaces,
     caducidadSegundos: env.CLOUDINARY_URL_FIRMADA_SEGUNDOS,
+    agenda,
   });
   router.use('/pedidos', crearPagosClienteRouter(pagos, tokens));
   router.use('/archivos', crearArchivosComprobantesRouter(pagos.servicio));
@@ -120,6 +128,7 @@ export function crearRouterApi(
       fotoMaxBytes: env.FOTO_MAX_MB * 1024 * 1024,
       solicitudes: solicitudes.servicio,
       pagos: pagos.servicio,
+      agenda,
     }),
   );
 

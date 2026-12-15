@@ -3,8 +3,9 @@
  * repositorio falso (sin base de datos). El flujo HTTP completo está en
  * `tests/integracion/pedidos.integracion.test.ts`.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import type { ComprobadorAgenda } from '../src/modules/agenda/agenda.service.js';
 import type { CotizacionGuardada } from '../src/modules/cotizaciones/cotizaciones.repository.js';
 import type {
   CambioEstadoPedido,
@@ -844,5 +845,55 @@ describe('pedidos y pagos (v1.1)', () => {
       totalPagado: '10.00',
     };
     expect(avisosPagosAlEntregar(pagos)).toEqual([]);
+  });
+});
+
+describe('pedidos y agenda (RF-17, RF-18, RN-04)', () => {
+  const aviso = {
+    hayConflicto: true,
+    confirmados: [],
+    tentativos: [],
+    mensaje: 'Las fechas se cruzan con 1 trabajo confirmado.',
+  };
+
+  function conAgenda() {
+    const base = preparar();
+    const comprobar = vi.fn<ComprobadorAgenda['comprobar']>(() => Promise.resolve(aviso));
+    const servicio = crearPedidosService({
+      repositorio: base.repositorio,
+      ahora: () => AHORA,
+      agenda: { comprobar },
+    });
+    return { ...base, servicio, comprobar };
+  }
+
+  it('al convertir avisa de los cruces ANTES de guardar y el pedido se guarda igual', async () => {
+    const { servicio, comprobar, creados } = conAgenda();
+    const pedido = await servicio.crear(ADMIN, datosCrear);
+    expect(pedido.avisoAgenda).toEqual(aviso);
+    expect(comprobar).toHaveBeenCalledWith({ inicio: '2026-12-12', fin: '2026-12-15' });
+    expect(creados).toHaveLength(1);
+  });
+
+  it('al editar comprueba las fechas resultantes sin cruzarse consigo mismo', async () => {
+    const { servicio, comprobar } = conAgenda();
+    const { id } = await servicio.crear(ADMIN, datosCrear);
+    const editado = await servicio.editar(id, {
+      fechaEntregaPrevista: '2026-12-20',
+      notas: undefined,
+    });
+    expect(editado.avisoAgenda).toEqual(aviso);
+    expect(comprobar).toHaveBeenLastCalledWith({ inicio: '2026-12-12', fin: '2026-12-20' }, id);
+  });
+
+  it('sin agenda configurada: aviso vacío', async () => {
+    const { servicio } = preparar();
+    const pedido = await servicio.crear(ADMIN, datosCrear);
+    expect(pedido.avisoAgenda).toEqual({
+      hayConflicto: false,
+      confirmados: [],
+      tentativos: [],
+      mensaje: null,
+    });
   });
 });

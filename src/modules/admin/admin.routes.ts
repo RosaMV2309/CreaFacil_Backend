@@ -5,6 +5,8 @@ import type { PrismaClient } from '../../shared/database/prisma.js';
 import { crearAuth } from '../../shared/middlewares/auth.js';
 import { requireRole } from '../../shared/middlewares/require-role.js';
 import type { ServicioTokens } from '../../shared/security/tokens.js';
+import { crearAgendaAdminRouter, crearModuloAgenda } from '../agenda/agenda.routes.js';
+import type { AgendaService } from '../agenda/agenda.service.js';
 import { crearCategoriasAdminRouter } from '../categorias/categorias.routes.js';
 import { crearConfiguracionPreciosAdminRouter } from '../configuracion-precios/configuracion-precios.routes.js';
 import { crearCotizacionesAdminRouter } from '../cotizaciones/cotizaciones.routes.js';
@@ -53,7 +55,13 @@ export interface DependenciasAdmin {
   readonly solicitudes?: SolicitudesService;
   /** Servicio de pagos ya configurado (4.4). Si no se indica, uno con valores por defecto. */
   readonly pagos?: PagosService;
+  /** Servicio de la agenda ya configurado (5.1). Si no se indica, uno con valores por defecto. */
+  readonly agenda?: AgendaService;
 }
+
+/** Servicio de la agenda de las dependencias, o uno por defecto (pruebas del grupo /admin). */
+const servicioAgenda = ({ agenda, prisma }: DependenciasAdmin): AgendaService =>
+  agenda ?? crearModuloAgenda(prisma);
 
 /** Servicio de pagos de las dependencias, o uno por defecto (pruebas del grupo /admin). */
 const servicioPagos = ({ pagos, prisma, almacenamiento }: DependenciasAdmin): PagosService =>
@@ -88,7 +96,11 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
         solicitudes ?? crearModuloSolicitudes(prisma, almacenamiento).servicio,
       ),
   },
-  { prefijo: '/pedidos', crearRouter: ({ prisma }) => crearPedidosAdminRouter(prisma) },
+  {
+    prefijo: '/pedidos',
+    crearRouter: (dependencias) =>
+      crearPedidosAdminRouter(dependencias.prisma, servicioAgenda(dependencias)),
+  },
   // Pagos (4.4–4.5, borrador DERCAS v1.1).
   {
     prefijo: '/pedidos',
@@ -101,6 +113,11 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
   {
     prefijo: '/pagos',
     crearRouter: (dependencias) => crearPagosAdminRouter(servicioPagos(dependencias)),
+  },
+  // Agenda (5.1: RF-15, RF-17, RF-19).
+  {
+    prefijo: '/agenda',
+    crearRouter: (dependencias) => crearAgendaAdminRouter(servicioAgenda(dependencias)),
   },
 ];
 

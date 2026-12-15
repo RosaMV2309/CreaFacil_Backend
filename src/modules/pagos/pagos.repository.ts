@@ -72,6 +72,9 @@ export interface PedidoParaPago {
   readonly porcentajeAnticipo: number | null;
   readonly montoAnticipo: string | null;
   readonly anticipoConfirmadoEn: Date | null;
+  /** Fechas previstas (AAAA-MM-DD): para el aviso de agenda al confirmar el anticipo (RF-18). */
+  readonly fechaInicio: string;
+  readonly fechaEntregaPrevista: string;
   readonly createdAt: Date;
   /** TODOS sus pagos (también los rechazados), del más antiguo al más reciente. */
   readonly pagos: PagoGuardado[];
@@ -255,6 +258,8 @@ export function crearPagosRepository(prisma: PrismaClient): PagosRepository {
           porcentajeAnticipo: true,
           montoAnticipo: true,
           anticipoConfirmadoEn: true,
+          fechaInicioPrevista: true,
+          fechaEntregaPrevista: true,
           createdAt: true,
           pagos: {
             select: SELECCION_PAGO,
@@ -265,8 +270,11 @@ export function crearPagosRepository(prisma: PrismaClient): PagosRepository {
       if (!fila) {
         return null;
       }
+      const { fechaInicioPrevista, fechaEntregaPrevista, ...resto } = fila;
       return {
-        ...fila,
+        ...resto,
+        fechaInicio: fechaInicioPrevista.toISOString().slice(0, 10),
+        fechaEntregaPrevista: fechaEntregaPrevista.toISOString().slice(0, 10),
         cliente: { ...fila.cliente },
         precioAcordado: fila.precioAcordado.toFixed(2),
         montoAnticipo: fila.montoAnticipo === null ? null : fila.montoAnticipo.toFixed(2),
