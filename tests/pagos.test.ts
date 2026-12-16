@@ -50,6 +50,8 @@ import {
   MENSAJE_PAGO_NO_EXISTE,
   MENSAJE_SIN_ANTICIPO,
 } from '../src/modules/pagos/pagos.service.js';
+import type { AvisoAgenda } from '../src/modules/agenda/agenda.calculo.js';
+import type { ComprobadorAgenda } from '../src/modules/agenda/agenda.service.js';
 import { crearFirmadorEnlaces } from '../src/modules/solicitudes/imagenes-solicitud.js';
 import type { AlmacenamientoArchivos } from '../src/shared/almacenamiento/almacenamiento.js';
 import { AppError } from '../src/shared/errors/index.js';
@@ -368,7 +370,9 @@ const pagoBase: PagoConPedido = {
   cliente: { id: CLIENTE, nombre: 'Ana', email: 'ana@x.test', telefono: null },
 };
 
-function preparar(opciones: { almacenamiento?: AlmacenamientoArchivos } = {}) {
+function preparar(
+  opciones: { almacenamiento?: AlmacenamientoArchivos; agenda?: ComprobadorAgenda } = {},
+) {
   const estado = {
     pedido: {
       id: PEDIDO,
@@ -379,6 +383,8 @@ function preparar(opciones: { almacenamiento?: AlmacenamientoArchivos } = {}) {
       porcentajeAnticipo: 50,
       montoAnticipo: '5.00',
       anticipoConfirmadoEn: null,
+      fechaInicio: '2027-01-10',
+      fechaEntregaPrevista: '2027-01-12',
       createdAt: AHORA,
       pagos: [],
     } as PedidoParaPago,
@@ -434,6 +440,7 @@ function preparar(opciones: { almacenamiento?: AlmacenamientoArchivos } = {}) {
     procesar,
     ahora: () => AHORA,
     avisar,
+    ...(opciones.agenda ? { agenda: opciones.agenda } : {}),
   });
   return { servicio, estado, avisar, procesar, almacenamiento, firmador };
 }
@@ -545,6 +552,66 @@ describe('servicio de pagos: comprobante', () => {
         }),
       ),
     ).resolves.toMatchObject({ estado: 400, detalles: [{ campo: 'fechaPago' }] });
+  });
+});
+
+describe('servicio de pagos: aviso de agenda al confirmar el anticipo (RF-18, RN-04, RN-06)', () => {
+  const aviso: AvisoAgenda = {
+    hayConflicto: true,
+    confirmados: [],
+    tentativos: [],
+    mensaje: 'Las fechas se cruzan con 1 trabajo confirmado.',
+  };
+  function conAgenda() {
+    const comprobar = vi.fn<ComprobadorAgenda['comprobar']>(() => Promise.resolve(aviso));
+    return { comprobar, ...preparar({ agenda: { comprobar } }) };
+  }
+  const efectivo = (tipo: 'ANTICIPO' | 'SALDO', monto: string) => ({
+    tipo,
+    monto,
+    fechaPago: HOY,
+    comentario: null,
+  });
+
+  it('registrar el anticipo: avisa ANTES de guardar, excluye el propio pedido y no bloquea', async () => {
+    const { servicio, comprobar, estado } = conAgenda();
+    const res = await servicio.registrarAdmin(
+      ADMIN,
+      PEDIDO,
+      'EFECTIVO',
+      efectivo('ANTICIPO', '5.00'),
+    );
+    expect(res.avisoAgenda).toEqual(aviso);
+    expect(comprobar).toHaveBeenCalledWith({ inicio: '2027-01-10', fin: '2027-01-12' }, PEDIDO);
+    expect(estado.registrados).toHaveLength(1);
+  });
+
+  it('el saldo no cambia la agenda: avisoAgenda null', async () => {
+    const { servicio, comprobar } = conAgenda();
+    const res = await servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', efectivo('SALDO', '5.00'));
+    expect(res.avisoAgenda).toBeNull();
+    expect(comprobar).not.toHaveBeenCalled();
+  });
+
+  it('confirmar el comprobante del anticipo: avisoAgenda; sin agenda o pedido terminado: null', async () => {
+    const preparado = conAgenda();
+    await expect(preparado.servicio.confirmar(ADMIN, PAGO)).resolves.toMatchObject({
+      avisoAgenda: aviso,
+    });
+    preparado.estado.pedido = { ...preparado.estado.pedido, estado: 'ENTREGADO' };
+    await expect(preparado.servicio.confirmar(ADMIN, PAGO)).resolves.toMatchObject({
+      avisoAgenda: null,
+    });
+    const sinAgenda = preparar();
+    await expect(sinAgenda.servicio.confirmar(ADMIN, PAGO)).resolves.toMatchObject({
+      avisoAgenda: null,
+    });
+    preparado.estado.pago = { ...pagoBase, tipo: 'SALDO' };
+    preparado.estado.pedido = { ...preparado.estado.pedido, estado: 'LISTO' };
+    await expect(preparado.servicio.confirmar(ADMIN, PAGO)).resolves.toMatchObject({
+      avisoAgenda: null,
+    });
+    expect(preparado.comprobar).toHaveBeenCalledTimes(1);
   });
 });
 

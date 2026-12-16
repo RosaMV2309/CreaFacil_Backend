@@ -32,6 +32,9 @@ export const COTIZACION_CALCULO_MAX_EN_PRUEBAS = 100_000;
 export const SOLICITUD_MIN_DIAS_POR_DEFECTO = 1;
 export const SOLICITUD_MAX_IMAGENES_POR_DEFECTO = 5;
 
+/** Agenda (5.1): rango máximo de una consulta, en días (un trimestre largo). */
+export const AGENDA_RANGO_MAX_DIAS_POR_DEFECTO = 93;
+
 /** Carpeta local (relativa a la de arranque o absoluta). */
 const carpetaLocal = (nombre: string) =>
   z
@@ -228,6 +231,22 @@ const esquemaEnv = z
       .min(1, 'SOLICITUD_MAX_IMAGENES debe ser al menos 1')
       .max(10, 'SOLICITUD_MAX_IMAGENES no puede superar 10')
       .default(SOLICITUD_MAX_IMAGENES_POR_DEFECTO),
+    /**
+     * Agenda (5.1). RN-06 es PROPUESTA del borrador DERCAS v1.1: con `true` (por defecto) un pedido
+     * solo ocupa la agenda con el anticipo confirmado y, si no, es tentativo («Pendiente de
+     * anticipo»). Con `false` se aplica solo RN-03: todo pedido activo ocupa la agenda.
+     */
+    AGENDA_EXIGIR_ANTICIPO: z
+      .enum(['true', 'false'], { error: 'AGENDA_EXIGIR_ANTICIPO debe ser true o false' })
+      .default('true')
+      .transform((valor) => valor === 'true'),
+    /** Días máximos del rango que se puede consultar en GET /admin/agenda (7 a 366). */
+    AGENDA_RANGO_MAX_DIAS: z.coerce
+      .number({ error: 'AGENDA_RANGO_MAX_DIAS debe ser un número entero de días' })
+      .int('AGENDA_RANGO_MAX_DIAS debe ser un número entero de días')
+      .min(7, 'AGENDA_RANGO_MAX_DIAS debe ser al menos 7')
+      .max(366, 'AGENDA_RANGO_MAX_DIAS no puede superar 366')
+      .default(AGENDA_RANGO_MAX_DIAS_POR_DEFECTO),
     ...camposAlmacenamiento,
   })
   .superRefine(comprobarAlmacenamiento)

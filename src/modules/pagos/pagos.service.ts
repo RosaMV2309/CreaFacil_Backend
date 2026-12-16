@@ -14,6 +14,8 @@ import {
   type ProcesadorImagen,
 } from '../../shared/imagenes/procesar-imagen.js';
 import { calcularPaginacion, type Paginado } from '../../shared/utils/consultas.js';
+import type { AvisoAgenda } from '../agenda/agenda.calculo.js';
+import type { ComprobadorAgenda } from '../agenda/agenda.service.js';
 import {
   MENSAJE_DEMASIADOS_PIXELES,
   MENSAJE_NO_ES_IMAGEN,
@@ -292,8 +294,8 @@ export interface PagosService {
     pedidoId: string,
     metodo: MetodoPago,
     datos: DatosPagoEfectivo | DatosPagoTransferenciaAdmin,
-  ): Promise<PagoPedidoAdmin>;
-  confirmar(adminId: string, pagoId: string): Promise<PagoBandeja>;
+  ): Promise<ConAvisoAgenda<PagoPedidoAdmin>>;
+  confirmar(adminId: string, pagoId: string): Promise<ConAvisoAgenda<PagoBandeja>>;
   rechazar(adminId: string, pagoId: string, motivo: string): Promise<PagoBandeja>;
   listar(filtro: FiltroPagos): Promise<Paginado<PagoBandeja>>;
   enlaceComprobanteCliente(
@@ -305,8 +307,17 @@ export interface PagosService {
   leerComprobante(pagoId: string, caduca: number, firma: string): Promise<ComprobanteLeido>;
 }
 
+/**
+ * Respuesta de los pagos que confirman el ANTICIPO: con RN-06 (propuesta) el pedido pasa a ocupar
+ * la agenda, así que se avisa de los cruces (RF-18), calculados ANTES de guardar. No bloquea
+ * (RN-04). `null` si el pago es del saldo, el pedido ya terminó o no hay agenda configurada.
+ */
+export type ConAvisoAgenda<T> = T & { readonly avisoAgenda: AvisoAgenda | null };
+
 export interface DependenciasPagos {
   readonly repositorio: PagosRepository;
+  /** Agenda para el aviso de cruces al confirmar el anticipo (RF-18). */
+  readonly agenda?: ComprobadorAgenda;
   readonly almacenamiento: AlmacenamientoArchivos;
   /** Firmador con el ámbito `comprobante-pago`. */
   readonly firmador: FirmadorEnlaces;
@@ -339,7 +350,19 @@ export function crearPagosService({
   avisar = (mensaje, error) => {
     console.warn(mensaje, error);
   },
+  agenda,
 }: DependenciasPagos): PagosService {
+  /** Aviso de agenda del pedido cuyo anticipo se va a confirmar (antes de guardar). */
+  async function avisoAlConfirmarAnticipo(pedido: PedidoParaPago): Promise<AvisoAgenda | null> {
+    if (!agenda || pedido.estado === 'ENTREGADO' || pedido.estado === 'CANCELADO') {
+      return null;
+    }
+    return agenda.comprobar(
+      { inicio: pedido.fechaInicio, fin: pedido.fechaEntregaPrevista },
+      pedido.id,
+    );
+  }
+
   async function pedidoOFallar(id: string, clienteId: string | null): Promise<PedidoParaPago> {
     const pedido = await repositorio.obtenerPedido(id, clienteId);
     if (!pedido) {
@@ -619,6 +642,7 @@ export function crearPagosService({
       validarFecha(datos.fechaPago);
       const referencia = 'referencia' in datos ? datos.referencia : null;
       await comprobarDuplicados(referencia, null);
+      const avisoAgenda = datos.tipo === 'ANTICIPO' ? await avisoAlConfirmarAnticipo(pedido) : null;
       const id = await repositorio.registrar({
         pedidoId,
         tipo: datos.tipo,
@@ -637,11 +661,15 @@ export function crearPagosService({
       if (id === null) {
         throw await errorDeCarrera(referencia, null, datos.tipo);
       }
-      return vistaAdmin(await pedidoOFallar(pedidoId, null));
+      return { ...(await vistaAdmin(await pedidoOFallar(pedidoId, null))), avisoAgenda };
     },
 
     confirmar: async (adminId, pagoId) => {
       const pago = await pagoOFallar(pagoId);
+      const avisoAgenda =
+        pago.estado === 'PENDIENTE_REVISION' && pago.tipo === 'ANTICIPO'
+          ? await avisoAlConfirmarAnticipo(await pedidoOFallar(pago.pedidoId, null))
+          : null;
       if (
         pago.estado !== 'PENDIENTE_REVISION' ||
         !(await repositorio.confirmar(pagoId, adminId, ahora()))
@@ -651,7 +679,7 @@ export function crearPagosService({
           `Solo se puede confirmar un pago pendiente de revisión. Este pago está ${NOMBRE_ESTADO_PAGO[actual.estado]}.`,
         );
       }
-      return aPagoBandeja(await pagoOFallar(pagoId));
+      return { ...aPagoBandeja(await pagoOFallar(pagoId)), avisoAgenda };
     },
 
     rechazar: async (adminId, pagoId, motivo) => {

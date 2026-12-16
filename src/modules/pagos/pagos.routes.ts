@@ -7,6 +7,8 @@ import {
   TAMANO_MAXIMO_FOTO,
 } from '../../shared/almacenamiento/almacenamiento.js';
 import { CADUCIDAD_URL_FIRMADA_POR_DEFECTO } from '../../shared/almacenamiento/cloudinary.js';
+import { crearModuloAgenda } from '../agenda/agenda.routes.js';
+import type { ComprobadorAgenda } from '../agenda/agenda.service.js';
 import type { PrismaClient } from '../../shared/database/prisma.js';
 import { crearAuth } from '../../shared/middlewares/auth.js';
 import { requireRole } from '../../shared/middlewares/require-role.js';
@@ -39,6 +41,8 @@ export interface OpcionesPagos {
   readonly secreto: string;
   /** CLOUDINARY_URL_FIRMADA_SEGUNDOS */
   readonly caducidadSegundos: number;
+  /** Agenda para el aviso de cruces al confirmar el anticipo (RF-18). */
+  readonly agenda: ComprobadorAgenda;
 }
 
 export interface ModuloPagos {
@@ -70,6 +74,8 @@ export function crearModuloPagos(
     urlBase: config.urlBase,
     uuid: randomUUID,
     tamanoMaximo: config.tamanoMaximo,
+    // Sin agenda explícita (p. ej. pruebas del grupo /admin), la de la misma base de datos.
+    agenda: config.agenda ?? crearModuloAgenda(prisma),
   });
   return { servicio, tamanoMaximo: config.tamanoMaximo };
 }

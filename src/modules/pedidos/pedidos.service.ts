@@ -1,5 +1,7 @@
 import { AppError } from '../../shared/errors/index.js';
 import { calcularPaginacion, type Paginado } from '../../shared/utils/consultas.js';
+import type { AvisoAgenda } from '../agenda/agenda.calculo.js';
+import type { ComprobadorAgenda } from '../agenda/agenda.service.js';
 import {
   aDetalleAdmin,
   type CotizacionAdminDetalle,
@@ -49,7 +51,9 @@ import type {
  * - RF-16: se guardan fecha de inicio, fecha de entrega prevista y duración estimada en días.
  *   Fechas en días de Ecuador (America/Guayaquil): inicio desde hoy y hasta dos años; entrega ≥
  *   inicio. Duración por defecto = días del intervalo, ambos incluidos (entrega − inicio + 1); si se
- *   indica, entre 1 y ese número. Aquí NO se comprueban cruces de agenda (Fase 5, RF-17).
+ *   indica, entre 1 y ese número.
+ * - RF-17 / RF-18 / RN-04 (5.1): crear y editar devuelven `avisoAgenda` con los cruces, calculado
+ *   antes de guardar; el pedido se guarda igual (la encargada decide).
  * - RF-13: PENDIENTE → EN_PROCESO | CANCELADO; EN_PROCESO → LISTO | CANCELADO;
  *   LISTO → ENTREGADO | CANCELADO; ENTREGADO y CANCELADO son finales. Cada cambio deja una fila en
  *   el historial (misma transacción); ENTREGADO guarda `entregadoEn`.
@@ -360,10 +364,24 @@ export interface PedidoCambiado extends PedidoAdminDetalle {
   readonly avisoPagos: string[];
 }
 
+/**
+ * Respuesta de crear y editar: el detalle y el aviso de cruces de agenda (RF-17, RF-18),
+ * calculado ANTES de guardar. Solo informa: el pedido se guarda igual (RN-04).
+ */
+export interface PedidoConAvisoAgenda extends PedidoAdminDetalle {
+  readonly avisoAgenda: AvisoAgenda;
+}
+
+/** Sin agenda configurada (pruebas unitarias): ningún cruce. */
+const SIN_CRUCES: ComprobadorAgenda = {
+  comprobar: () =>
+    Promise.resolve({ hayConflicto: false, confirmados: [], tentativos: [], mensaje: null }),
+};
+
 export interface PedidosService {
-  crear(adminId: string, datos: DatosCrearPedido): Promise<PedidoAdminDetalle>;
+  crear(adminId: string, datos: DatosCrearPedido): Promise<PedidoConAvisoAgenda>;
   cambiarEstado(adminId: string, id: string, datos: DatosCambiarEstado): Promise<PedidoCambiado>;
-  editar(id: string, datos: DatosEditarPedido): Promise<PedidoAdminDetalle>;
+  editar(id: string, datos: DatosEditarPedido): Promise<PedidoConAvisoAgenda>;
   listarAdmin(filtro: FiltroPedidosAdmin): Promise<Paginado<PedidoAdminResumen>>;
   obtenerAdmin(id: string): Promise<PedidoAdminDetalle>;
   listarDelCliente(
@@ -376,6 +394,8 @@ export interface PedidosService {
 export interface DependenciasPedidos {
   readonly repositorio: PedidosRepository;
   readonly ahora?: () => Date;
+  /** Agenda para el aviso de cruces (RF-17, RF-18). */
+  readonly agenda?: ComprobadorAgenda;
 }
 
 /** Avisos de pagos al entregar (no bloquean: la encargada decide, como RN-04). Función pura. */
@@ -395,6 +415,7 @@ export function avisosPagosAlEntregar(pagos: ResumenPagos): string[] {
 export function crearPedidosService({
   repositorio,
   ahora = () => new Date(),
+  agenda = SIN_CRUCES,
 }: DependenciasPedidos): PedidosService {
   async function obtenerOFallar(id: string, clienteId: string | null) {
     const pedido = await repositorio.obtener(id, clienteId);
@@ -479,6 +500,11 @@ export function crearPedidosService({
       // después cambia el porcentaje, este pedido no cambia (coherente con RN-02).
       const { porcentajeVigente } = await contexto();
       const montoAnticipo = calcularAnticipo(precioAcordado, porcentajeVigente);
+      // RF-17 / RF-18: cruces calculados ANTES de guardar; RN-04: no bloquean.
+      const avisoAgenda = await agenda.comprobar({
+        inicio: fechas.fechaInicio,
+        fin: fechas.fechaEntregaPrevista,
+      });
       const id = await repositorio.crear({
         clienteId: cotizacion.clienteId,
         cotizacionId: cotizacion.id,
@@ -499,7 +525,7 @@ export function crearPedidosService({
         // Otra petición la convirtió a la vez (índice único).
         throw AppError.conflicto(MENSAJE_YA_TIENE_PEDIDO);
       }
-      return detalleAdmin(id);
+      return { ...(await detalleAdmin(id)), avisoAgenda };
     },
 
     cambiarEstado: async (adminId, id, { estado, comentario, pagoSaldo }) => {
@@ -552,6 +578,11 @@ export function crearPedidosService({
         datos.duracionEstimadaDias,
         { hoy: hoyEnZona(ahora()), inicioActual, duracionActual: pedido.duracionEstimadaDias },
       );
+      // RF-17 / RF-18: con las fechas resultantes y sin cruzarse consigo mismo; RN-04: no bloquea.
+      const avisoAgenda = await agenda.comprobar(
+        { inicio: fechas.fechaInicio, fin: fechas.fechaEntregaPrevista },
+        id,
+      );
       const aplicado = await repositorio.editar(id, ESTADOS_FINALES, {
         fechaInicio: aDate(fechas.fechaInicio),
         fechaEntregaPrevista: aDate(fechas.fechaEntregaPrevista),
@@ -564,7 +595,7 @@ export function crearPedidosService({
           `El pedido está ${NOMBRE_ESTADO_PEDIDO[actual.estado]} y ya no se puede modificar.`,
         );
       }
-      return aDetalleAdminPedido(actual, await contexto());
+      return { ...aDetalleAdminPedido(actual, await contexto()), avisoAgenda };
     },
 
     listarAdmin: async (filtro) => {

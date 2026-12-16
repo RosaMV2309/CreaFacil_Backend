@@ -152,6 +152,8 @@ Decisiones clave:
 | `PRIVADOS_DIR`                       | No               | Carpeta local de archivos privados, nunca servida (por defecto `privados`, ignorada por Git)                        |
 | `SOLICITUD_MIN_DIAS`                 | No               | Días mínimos de antelación de la fecha deseada, 1 a 365 (por defecto `1` = desde mañana)                            |
 | `SOLICITUD_MAX_IMAGENES`             | No               | Imágenes de referencia por solicitud, 1 a 10 (por defecto `5`)                                                      |
+| `AGENDA_EXIGIR_ANTICIPO`             | No               | RN-06 (propuesta v1.1): `true` (por defecto) = sin anticipo confirmado el pedido es tentativo; `false` = solo RN-03 |
+| `AGENDA_RANGO_MAX_DIAS`              | No               | Días máximos del rango de `GET /admin/agenda`, 7 a 366 (por defecto `93`)                                           |
 | `ADMIN_EMAIL`                        | Seed             | Correo de la administradora inicial                                                                                 |
 | `ADMIN_PASSWORD`                     | Seed             | Contraseña inicial (8 a 72 caracteres; se guarda como hash)                                                         |
 | `ADMIN_NOMBRE`                       | No               | Nombre de la administradora (por defecto `Administradora`)                                                          |
@@ -233,6 +235,8 @@ Las pruebas de integración leen `DATABASE_URL_TEST` de `.env.test` (ignorado po
 | GET    | `/api/v1/admin/configuracion-pagos`       | Bearer + ADMIN     | Cuenta y parámetros del anticipo (v1.1); también PUT        |
 | GET    | `/api/v1/admin/pagos`                     | Bearer + ADMIN     | Bandeja de pagos; confirmar / rechazar (v1.1)               |
 | GET    | `/api/v1/archivos/comprobantes/:pagoId`   | Firma temporal     | Comprobante privado en disco (enlace firmado que caduca)    |
+| GET    | `/api/v1/admin/agenda?desde&hasta`        | Bearer + ADMIN     | Trabajos confirmados y tentativos del rango (RF-15, RF-19)  |
+| POST   | `/api/v1/admin/agenda/comprobar`          | Bearer + ADMIN     | Cruces de un rango de fechas, sin guardar (RF-17)           |
 
 Lista completa de las rutas de pagos en la sección [Pagos](#pagos-borrador-dercas-v11-rf-12-rf-13-rf-23-rn-02-rn-05-rnf-01-rnf-04).
 
@@ -1322,7 +1326,7 @@ el cliente consulta los suyos. **Sin migración**: usa los modelos `Pedido` e `H
   años; `fechaEntregaPrevista ≥ fechaInicio` y hasta dos años. `duracionEstimadaDias` es opcional: por defecto son los días del
   intervalo **con ambos extremos incluidos** (`entrega − inicio + 1`; mismo día = 1). Si se indica, entre 1 y ese número.
 - Estado inicial PENDIENTE y primera fila del historial (`estadoAnterior: null`, usuario = la administradora del token).
-- **No comprueba cruces de agenda** (Fase 5, RF-17, RN-04).
+- Crear y editar devuelven `avisoAgenda` con los cruces de agenda (5.1, RF-17, RF-18); **no bloquean** (RN-04). Ver [Agenda](#agenda-rf-15-rf-17-rf-18-rf-19-rn-03-rn-04-rn-06-propuesta).
 
 ### Estados y transiciones (RF-13)
 
@@ -1366,7 +1370,7 @@ totalImagenes }` (las imágenes, en `/admin/solicitudes/:id`).
 
 ### Pendiente (fuera del alcance de la 4.2)
 
-Agenda principal y tentativa (RN-03) y avisos de cruces (Fase 5: RF-15, RF-17 a RF-19), notificaciones al cliente (Fase 6,
+Notificaciones al cliente (Fase 6,
 RF-20), pagos y anticipo (4.4–4.7, a confirmar como RN-06) y las pantallas de la app y del panel (4.3a / 4.3b).
 
 ## Pagos (borrador DERCAS v1.1; RF-12, RF-13, RF-23, RN-02, RN-05, RNF-01, RNF-04)
@@ -1471,7 +1475,88 @@ recibe 409 con el motivo. Al rechazar un pago, su referencia y su archivo quedan
 ### RN-06 (propuesta del borrador)
 
 Al confirmar el anticipo (transferencia verificada o efectivo) se guarda `pedidos.anticipo_confirmado_en` y las vistas exponen
-`ocupaAgenda: true`. La agenda (Fase 5) usará ese dato; los pedidos sin anticipo confirmado serán **tentativos**.
+`ocupaAgenda: true`. La [agenda](#agenda-rf-15-rf-17-rf-18-rf-19-rn-03-rn-04-rn-06-propuesta) usa ese dato: los pedidos
+sin anticipo confirmado son **tentativos**.
+
+## Agenda (RF-15, RF-17, RF-18, RF-19, RN-03, RN-04, RN-06 propuesta)
+
+Solo la administradora (`/api/v1/admin/agenda`; sin sesión → 401, cliente → 403). Fechas = días `AAAA-MM-DD` de Ecuador,
+intervalos **inclusivos** (un trabajo del 10 al 12 se cruza con otro que empieza el 12). Sin migraciones: usa las columnas
+existentes de pedidos (fechas de la 4.2 y `anticipo_confirmado_en` de la 4.4) y de solicitudes.
+
+### Confirmado o tentativo
+
+| Tipo         | Qué es                                                                                                    | `motivoTentativo`       |
+| ------------ | --------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `CONFIRMADO` | Pedido `PENDIENTE`/`EN_PROCESO`/`LISTO` con el anticipo confirmado (`ocupaAgenda`); ocupa la agenda       | `null`                  |
+| `TENTATIVO`  | Pedido activo **sin** anticipo confirmado, en `[fechaInicio, fechaEntregaPrevista]`                       | `Pendiente de anticipo` |
+| `TENTATIVO`  | Solicitud `PENDIENTE` o `ENVIADA` sin pedido, en su `fechaDeseada` (un solo día) (RF-19)                  | `Solicitud pendiente`   |
+| `ENTREGADO`  | Solo con `incluirEntregados=true`, como historial; nunca cuenta para los cruces. Los cancelados no salen. | `null`                  |
+
+- **RN-03**: solo lo confirmado ocupa la agenda principal; lo pendiente se muestra como tentativo.
+- **RN-06 es una PROPUESTA del borrador DERCAS v1.1** (`CONTEXTO/CAMBIOS_DERCAS_v1.1.md`). Con `AGENDA_EXIGIR_ANTICIPO=false`
+  se vuelve a RN-03 sin anticipo: todo pedido activo es `CONFIRMADO`. La respuesta indica el modo en `exigeAnticipo`.
+
+### `GET /api/v1/admin/agenda?desde=AAAA-MM-DD&hasta=AAAA-MM-DD[&incluirEntregados=true]`
+
+Rango obligatorio, `hasta ≥ desde` y como mucho `AGENDA_RANGO_MAX_DIAS` días (93 por defecto) → si no, 400. Devuelve los
+eventos que se cruzan con el rango, ordenados por fecha de inicio, fecha de fin y tipo:
+
+```json
+{
+  "desde": "2027-01-01",
+  "hasta": "2027-01-31",
+  "exigeAnticipo": true,
+  "resumen": { "confirmados": 1, "tentativos": 1, "entregados": 0 },
+  "eventos": [
+    {
+      "tipo": "TENTATIVO",
+      "origen": "PEDIDO",
+      "motivoTentativo": "Pendiente de anticipo",
+      "pedidoId": "…",
+      "solicitudId": null,
+      "cotizacionId": "…",
+      "servicio": { "id": "…", "nombre": "Mural infantil" },
+      "cliente": { "id": "…", "nombre": "Ana" },
+      "estado": "PENDIENTE",
+      "fechaInicio": "2027-01-10",
+      "fechaFin": "2027-01-12",
+      "duracionEstimadaDias": 3,
+      "anticipoConfirmado": false
+    }
+  ]
+}
+```
+
+En las solicitudes `pedidoId`, `duracionEstimadaDias` y `anticipoConfirmado` son `null` y `fechaInicio = fechaFin`.
+
+### Cruces y `avisoAgenda` (RF-17, RF-18, RN-04)
+
+`POST /api/v1/admin/agenda/comprobar` `{ fechaInicio, fechaEntregaPrevista, pedidoIdExcluir? }` (cuerpo estricto; entrega
+≥ inicio; como mucho 731 días) comprueba un rango **sin guardar nada**. Responde (igual que `avisoAgenda`):
+
+```json
+{
+  "hayConflicto": true,
+  "confirmados": [
+    { "…evento…": "…", "cruceDesde": "2027-01-12", "cruceHasta": "2027-01-12", "diasCruzados": 1 }
+  ],
+  "tentativos": [],
+  "mensaje": "Las fechas se cruzan con 1 trabajo confirmado. Puedes registrarlo igualmente, modificar las fechas o reprogramar."
+}
+```
+
+- `hayConflicto` solo es `true` si hay cruces con trabajos **CONFIRMADOS** (criterio de RF-17); los tentativos se
+  informan aparte. Los entregados y cancelados se ignoran. `pedidoIdExcluir` evita que un pedido se cruce consigo mismo.
+- **RN-04: el aviso no bloquea.** Estas respuestas añaden `avisoAgenda`, calculado ANTES de guardar, y la operación se
+  guarda igual:
+  - `POST /admin/pedidos` (convertir) y `PATCH /admin/pedidos/:id` (editar; con las fechas resultantes y excluyendo el
+    propio pedido).
+  - Al confirmar el anticipo, cuando el pedido pasa a ocupar la agenda: `PATCH /admin/pagos/:id/confirmar` y
+    `POST /admin/pedidos/:id/pagos/efectivo|transferencia` con `tipo: ANTICIPO`. En los pagos del saldo, o si el pedido
+    ya está entregado o cancelado, `avisoAgenda` es `null`.
+- **Sin límite de capacidad**: el negocio puede tener trabajos a la vez; el sistema avisa y la encargada decide
+  (AGENTS.md §8). No hay decisiones automáticas de agenda.
 
 ### Parámetros abiertos (sección 5 del borrador)
 
