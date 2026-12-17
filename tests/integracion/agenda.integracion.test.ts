@@ -24,8 +24,10 @@ interface Evento {
   tipo: string;
   origen: string;
   motivoTentativo: string | null;
+  codigoTentativo: string | null;
   pedidoId: string | null;
   solicitudId: string | null;
+  cotizacionId: string | null;
   servicio: { id: string; nombre: string } | null;
   cliente: { id: string; nombre: string };
   estado: string;
@@ -369,5 +371,83 @@ describe('agenda (integración)', () => {
       .body as Aviso;
     expect(aviso.hayConflicto).toBe(false);
     expect(aviso.tentativos.map((t) => t.solicitudId)).toEqual([solicitudId]);
+  });
+
+  it('solicitud aceptada sin pedido: tentativa propia; al convertirla solo sale el pedido (RF-19, RN-03)', async () => {
+    const creada = await request(app)
+      .post('/api/v1/solicitudes')
+      .set(auth(tokens.cliente))
+      .send({ servicioId: ids.servicio, descripcion: 'Mural aceptado', fechaDeseada: dia(40) });
+    expect(creada.status).toBe(201);
+    const solicitudId = (creada.body as { id: string }).id;
+    const rango = { desde: dia(40), hasta: dia(41) };
+    const verMias = async () => mios((await verAgenda(rango)).body as Agenda);
+
+    // ENVIADA (respondida con precio): sigue como «Solicitud pendiente».
+    const respondida = await request(app)
+      .patch(`/api/v1/admin/solicitudes/${solicitudId}/responder`)
+      .set(auth(tokens.admin))
+      .send({ precioFinal: '30.00' });
+    expect(respondida.status).toBe(200);
+    expect(await verMias()).toEqual([
+      expect.objectContaining({
+        estado: 'ENVIADA',
+        motivoTentativo: 'Solicitud pendiente',
+        codigoTentativo: 'SOLICITUD_PENDIENTE',
+      }),
+    ]);
+    const cotizacionId = (await prisma.solicitud.findUniqueOrThrow({ where: { id: solicitudId } }))
+      .cotizacionId as string;
+
+    // ACEPTADA sin pedido: tentativa con su motivo propio (también en comprobar).
+    const aceptada = await request(app)
+      .patch(`/api/v1/cotizaciones/${cotizacionId}/aceptar`)
+      .set(auth(tokens.cliente));
+    expect(aceptada.status).toBe(200);
+    expect(await verMias()).toEqual([
+      expect.objectContaining({
+        tipo: 'TENTATIVO',
+        origen: 'SOLICITUD',
+        estado: 'ACEPTADA',
+        motivoTentativo: 'Aceptada, falta crear el pedido',
+        codigoTentativo: 'ACEPTADA_SIN_PEDIDO',
+        pedidoId: null,
+        solicitudId,
+        cotizacionId,
+        fechaInicio: dia(40),
+        fechaFin: dia(40),
+      }),
+    ]);
+    const antes = (await comprobar({ fechaInicio: dia(40), fechaEntregaPrevista: dia(40) }))
+      .body as Aviso;
+    expect(antes.tentativos.filter((t) => t.solicitudId === solicitudId)).toHaveLength(1);
+    expect(antes.tentativos.find((t) => t.solicitudId === solicitudId)?.motivoTentativo).toBe(
+      'Aceptada, falta crear el pedido',
+    );
+
+    // Convertida en pedido: deja de salir como solicitud; solo el pedido (sin duplicar).
+    const pedido = await request(app)
+      .post('/api/v1/admin/pedidos')
+      .set(auth(tokens.admin))
+      .send({ cotizacionId, fechaInicio: dia(40), fechaEntregaPrevista: dia(41) });
+    expect(pedido.status).toBe(201);
+    const pedidoId = (pedido.body as Pedido).id;
+    const agenda = (await verAgenda(rango)).body as Agenda;
+    expect(mios(agenda)).toEqual([
+      expect.objectContaining({
+        origen: 'PEDIDO',
+        pedidoId,
+        solicitudId,
+        codigoTentativo: 'PENDIENTE_ANTICIPO',
+      }),
+    ]);
+    const deEsta = agenda.eventos.filter((e) => e.solicitudId === solicitudId);
+    expect(deEsta).toHaveLength(1);
+    expect(agenda.resumen.tentativos + agenda.resumen.confirmados).toBe(agenda.eventos.length);
+    const despues = (await comprobar({ fechaInicio: dia(40), fechaEntregaPrevista: dia(40) }))
+      .body as Aviso;
+    expect(
+      [...despues.confirmados, ...despues.tentativos].filter((t) => t.solicitudId === solicitudId),
+    ).toEqual([expect.objectContaining({ origen: 'PEDIDO', pedidoId })]);
   });
 });
