@@ -13,6 +13,7 @@ import {
   eventoDePedido,
   eventoDeSolicitud,
   mensajeAviso,
+  MOTIVO_ACEPTADA_SIN_PEDIDO,
   MOTIVO_PENDIENTE_ANTICIPO,
   MOTIVO_SOLICITUD_PENDIENTE,
   ordenarEventos,
@@ -120,6 +121,7 @@ describe('confirmado o tentativo (RN-03, RN-06 propuesta, RF-19)', () => {
       tipo: 'TENTATIVO',
       origen: 'PEDIDO',
       motivoTentativo: MOTIVO_PENDIENTE_ANTICIPO,
+      codigoTentativo: 'PENDIENTE_ANTICIPO',
       pedidoId: 'p1',
       solicitudId: null,
       cotizacionId: null,
@@ -134,6 +136,7 @@ describe('confirmado o tentativo (RN-03, RN-06 propuesta, RF-19)', () => {
     expect(eventoDePedido(pedido('p2'), conAnticipo)).toMatchObject({
       tipo: 'CONFIRMADO',
       motivoTentativo: null,
+      codigoTentativo: null,
     });
     expect(eventoDePedido(pedido('p3', { estado: 'CANCELADO' }), conAnticipo)).toBeNull();
   });
@@ -150,8 +153,45 @@ describe('confirmado o tentativo (RN-03, RN-06 propuesta, RF-19)', () => {
       duracionEstimadaDias: null,
       anticipoConfirmado: null,
     });
-    expect(eventoDeSolicitud(solicitud('s2', { estado: 'ACEPTADA' }))).toBeNull();
+    expect(eventoDeSolicitud(solicitud('s0'))).toMatchObject({
+      motivoTentativo: MOTIVO_SOLICITUD_PENDIENTE,
+      codigoTentativo: 'SOLICITUD_PENDIENTE',
+    });
     expect(eventoDeSolicitud(solicitud('s3', { estado: 'RECHAZADA' }))).toBeNull();
+  });
+
+  it('solicitud ACEPTADA sin pedido: tentativa con su propio motivo y código (RF-19, RN-03)', () => {
+    expect(eventoDeSolicitud(solicitud('s2', { estado: 'ACEPTADA' }))).toMatchObject({
+      tipo: 'TENTATIVO',
+      origen: 'SOLICITUD',
+      estado: 'ACEPTADA',
+      motivoTentativo: MOTIVO_ACEPTADA_SIN_PEDIDO,
+      codigoTentativo: 'ACEPTADA_SIN_PEDIDO',
+      pedidoId: null,
+      solicitudId: 's2',
+    });
+    expect(MOTIVO_ACEPTADA_SIN_PEDIDO).toBe('Aceptada, falta crear el pedido');
+  });
+
+  it('sin duplicar: la solicitud con pedido (directo o por su cotización) no sale', () => {
+    const agenda = construirAgenda(
+      r('2027-01-01', '2027-01-31'),
+      [
+        pedido('p1', { solicitudId: 's-directa' }),
+        pedido('p2', { cotizacionId: 'c-convertida', anticipoConfirmado: false }),
+      ],
+      [
+        solicitud('s-directa', { estado: 'ACEPTADA' }),
+        solicitud('s-por-cotizacion', { estado: 'ACEPTADA', cotizacionId: 'c-convertida' }),
+        solicitud('s-sin-pedido', { estado: 'ACEPTADA', cotizacionId: 'c-libre' }),
+      ],
+      conAnticipo,
+    );
+    expect(agenda.map((e) => [e.pedidoId ?? e.solicitudId, e.codigoTentativo])).toEqual([
+      ['p1', null],
+      ['p2', 'PENDIENTE_ANTICIPO'],
+      ['s-sin-pedido', 'ACEPTADA_SIN_PEDIDO'],
+    ]);
   });
 
   it('construye la agenda del rango, filtrada y ordenada', () => {
