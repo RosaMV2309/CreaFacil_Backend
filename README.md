@@ -1486,12 +1486,17 @@ existentes de pedidos (fechas de la 4.2 y `anticipo_confirmado_en` de la 4.4) y 
 
 ### Confirmado o tentativo
 
-| Tipo         | Qué es                                                                                                    | `motivoTentativo`       |
-| ------------ | --------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `CONFIRMADO` | Pedido `PENDIENTE`/`EN_PROCESO`/`LISTO` con el anticipo confirmado (`ocupaAgenda`); ocupa la agenda       | `null`                  |
-| `TENTATIVO`  | Pedido activo **sin** anticipo confirmado, en `[fechaInicio, fechaEntregaPrevista]`                       | `Pendiente de anticipo` |
-| `TENTATIVO`  | Solicitud `PENDIENTE` o `ENVIADA` sin pedido, en su `fechaDeseada` (un solo día) (RF-19)                  | `Solicitud pendiente`   |
-| `ENTREGADO`  | Solo con `incluirEntregados=true`, como historial; nunca cuenta para los cruces. Los cancelados no salen. | `null`                  |
+| Tipo         | Qué es                                                                                                    | `motivoTentativo`                 | `codigoTentativo`     |
+| ------------ | --------------------------------------------------------------------------------------------------------- | --------------------------------- | --------------------- |
+| `CONFIRMADO` | Pedido `PENDIENTE`/`EN_PROCESO`/`LISTO` con el anticipo confirmado (`ocupaAgenda`); ocupa la agenda       | `null`                            | `null`                |
+| `TENTATIVO`  | Pedido activo **sin** anticipo confirmado, en `[fechaInicio, fechaEntregaPrevista]`                       | `Pendiente de anticipo`           | `PENDIENTE_ANTICIPO`  |
+| `TENTATIVO`  | Solicitud `PENDIENTE` o `ENVIADA` sin pedido, en su `fechaDeseada` (un solo día) (RF-19)                  | `Solicitud pendiente`             | `SOLICITUD_PENDIENTE` |
+| `TENTATIVO`  | Solicitud `ACEPTADA` que **aún no tiene pedido**, en su `fechaDeseada` (un solo día) (RF-19)              | `Aceptada, falta crear el pedido` | `ACEPTADA_SIN_PEDIDO` |
+| `ENTREGADO`  | Solo con `incluirEntregados=true`, como historial; nunca cuenta para los cruces. Los cancelados no salen. | `null`                            | `null`                |
+
+- **Sin duplicados:** una solicitud deja de salir en cuanto tiene pedido (enlazado por la solicitud o por su cotización
+  convertida). Desde ese momento solo sale el pedido. La misma regla se aplica en `POST /admin/agenda/comprobar`.
+- **`codigoTentativo`** es un código estable para que el panel distinga cada tipo de tentativo sin comparar textos.
 
 - **RN-03**: solo lo confirmado ocupa la agenda principal; lo pendiente se muestra como tentativo.
 - **RN-06 es una PROPUESTA del borrador DERCAS v1.1** (`CONTEXTO/CAMBIOS_DERCAS_v1.1.md`). Con `AGENDA_EXIGIR_ANTICIPO=false`
@@ -1513,6 +1518,7 @@ eventos que se cruzan con el rango, ordenados por fecha de inicio, fecha de fin 
       "tipo": "TENTATIVO",
       "origen": "PEDIDO",
       "motivoTentativo": "Pendiente de anticipo",
+      "codigoTentativo": "PENDIENTE_ANTICIPO",
       "pedidoId": "…",
       "solicitudId": null,
       "cotizacionId": "…",
