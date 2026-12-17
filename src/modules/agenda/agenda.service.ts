@@ -16,7 +16,8 @@ import type { DatosComprobar, FiltroAgenda } from './agenda.schemas.js';
  * - RF-15 / RN-03: los pedidos aceptados aparecen en sus fechas previstas (inicio → entrega).
  * - RN-06 (PROPUESTA del borrador DERCAS v1.1, configurable con AGENDA_EXIGIR_ANTICIPO): un pedido
  *   activo solo ocupa la agenda (CONFIRMADO) con el anticipo confirmado; si no, es TENTATIVO.
- * - RF-19: las solicitudes PENDIENTE o ENVIADA sin pedido son TENTATIVAS en su fecha deseada.
+ * - RF-19: las solicitudes PENDIENTE o ENVIADA sin pedido son TENTATIVAS en su fecha deseada; las
+ *   ACEPTADAS sin pedido también (codigoTentativo ACEPTADA_SIN_PEDIDO) hasta que se convierten.
  * - RF-17 / RF-18 / RN-04: el aviso de cruces informa, nunca bloquea; la encargada decide
  *   (AGENTS.md §8). No hay límite automático de trabajos por día.
  */

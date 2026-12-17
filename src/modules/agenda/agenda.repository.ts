@@ -11,7 +11,7 @@ import {
 export interface AgendaRepository {
   /** Pedidos activos (y entregados si se pide) cuyo intervalo se cruza con el rango. */
   pedidosEnRango(rango: Rango, incluirEntregados: boolean): Promise<PedidoAgenda[]>;
-  /** Solicitudes PENDIENTE/ENVIADA sin pedido con la fecha deseada dentro del rango. */
+  /** Solicitudes PENDIENTE/ENVIADA/ACEPTADA sin pedido (ni por su cotización) con la fecha deseada dentro del rango. */
   solicitudesEnRango(rango: Rango): Promise<SolicitudAgenda[]>;
 }
 
@@ -68,7 +68,9 @@ export function crearAgendaRepository(prisma: PrismaClient): AgendaRepository {
       const filas = await prisma.solicitud.findMany({
         where: {
           estado: { in: [...ESTADOS_SOLICITUD_TENTATIVA] },
+          // Sin pedido propio NI pedido creado desde su cotización: así no se cuenta dos veces.
           pedido: null,
+          OR: [{ cotizacionId: null }, { cotizacion: { is: { pedido: { is: null } } } }],
           fechaDeseada: { gte: aDate(rango.inicio), lte: aDate(rango.fin) },
         },
         select: {
