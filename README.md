@@ -150,6 +150,8 @@ Decisiones clave:
 | `CLOUDINARY_CARPETA`                 | No               | Carpeta de Cloudinary (por defecto `creafacil/servicios`)                                                           |
 | `CLOUDINARY_URL_FIRMADA_SEGUNDOS`    | No               | Caducidad de las URL firmadas de archivos privados, 30 a 3600 (por defecto `300`)                                   |
 | `PRIVADOS_DIR`                       | No               | Carpeta local de archivos privados, nunca servida (por defecto `privados`, ignorada por Git)                        |
+| `COMPROBANTE_LADO_MAXIMO`            | No               | Lado mayor de los comprobantes de pago guardados, 1280 a 4096 px (por defecto `2400`)                               |
+| `COMPROBANTE_PESO_OBJETIVO_KB`       | No               | Peso objetivo de los comprobantes guardados, 300 a 3000 KB (por defecto `1000`)                                     |
 | `SOLICITUD_MIN_DIAS`                 | No               | Días mínimos de antelación de la fecha deseada, 1 a 365 (por defecto `1` = desde mañana)                            |
 | `SOLICITUD_MAX_IMAGENES`             | No               | Imágenes de referencia por solicitud, 1 a 10 (por defecto `5`)                                                      |
 | `AGENDA_EXIGIR_ANTICIPO`             | No               | RN-06 (propuesta v1.1): `true` (por defecto) = sin anticipo confirmado el pedido es tentativo; `false` = solo RN-03 |
@@ -1466,8 +1468,13 @@ recibe 409 con el motivo. Al rechazar un pago, su referencia y su archivo quedan
 - Los datos de la cuenta solo los ve el **cliente dueño** del pedido y solo mientras tenga el anticipo o el saldo pendiente
   (en un pedido cancelado, no). No están en el catálogo ni en ninguna ruta pública. Sin configuración, el cliente recibe
   `mensajeCuenta: "Los datos de pago aún no están disponibles; contacta por WhatsApp."`.
-- Los **comprobantes son archivos PRIVADOS** (como las imágenes de las solicitudes, 4.1): se procesan igual que las fotos
-  (2.8b: sin EXIF/GPS, ≤ 1280 px) y se guardan fuera de `/uploads` (disco `PRIVADOS_DIR`) o en Cloudinary «authenticated».
+- Los **comprobantes son archivos PRIVADOS** (como las imágenes de las solicitudes, 4.1): se procesan como las fotos
+  (2.8b: sin EXIF/GPS, validación del contenido real, 50 MP como máximo) pero con **más resolución**, para que una captura
+  larga de teléfono siga siendo legible: lado mayor hasta `COMPROBANTE_LADO_MAXIMO` (2400 px) y unos
+  `COMPROBANTE_PESO_OBJETIVO_KB` (1000 KB). Una captura de 1080×2400 se guarda entera. Las fotos del catálogo y las imágenes
+  de las solicitudes siguen en 1280 px y ~500 KB. Los comprobantes subidos antes de este cambio no se reprocesan. La huella
+  SHA-256 de duplicados se calcula sobre el archivo **tal como lo subió** el cliente. Se guardan fuera de `/uploads`
+  (disco `PRIVADOS_DIR`) o en Cloudinary «authenticated».
   Solo el cliente dueño y la administradora obtienen un **enlace temporal** (`CLOUDINARY_URL_FIRMADA_SEGUNDOS`); la firma
   HMAC usa un ámbito propio (`comprobante-pago`), así que un enlace de una imagen de solicitud no sirve para un comprobante.
 - El cliente no ve quién registró o revisó cada pago ni el `comentario` interno; sí ve el `motivoRechazo`.
