@@ -47,6 +47,19 @@ export function lisa(ancho: number, alto: number, canales: 3 | 4 = 3) {
   });
 }
 
+/**
+ * Captura de pantalla de un teléfono (p. ej. un comprobante bancario de 1080×2400): fondo blanco con
+ * muchas líneas de texto, que se comprime bien como una captura real, y con EXIF y GPS.
+ */
+export async function capturaTelefono(ancho = 1080, alto = 2400): Promise<Buffer> {
+  const lineas = Array.from({ length: Math.floor(alto / 60) }, (_, i) => {
+    const y = 60 + i * 60;
+    return `<text x="40" y="${y}" font-size="34" fill="#51434A">Transferencia ${i} · Ref. AB${1000 + i} · $ ${i}.50</text>`;
+  }).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${ancho}" height="${alto}"><rect width="100%" height="100%" fill="#FFFFFF"/>${lineas}</svg>`;
+  return sharp(Buffer.from(svg)).withExif(EXIF_CON_GPS).jpeg({ quality: 92 }).toBuffer();
+}
+
 /** PNG con transparencia real. */
 export const pngTransparente = (ancho = 300, alto = 200) => lisa(ancho, alto, 4).png().toBuffer();
 

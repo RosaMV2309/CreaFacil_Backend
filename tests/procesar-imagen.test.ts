@@ -7,12 +7,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BYTES_OBJETIVO,
+  COMPROBANTE_LADO_MAXIMO,
+  COMPROBANTE_PESO_OBJETIVO_KB,
   crearProcesadorImagen,
   ErrorImagen,
   LADO_MAXIMO,
   procesarImagen,
 } from '../src/shared/imagenes/procesar-imagen.js';
 import {
+  capturaTelefono,
   jpegConExif,
   jpegOrientacion6,
   lisa,
@@ -110,6 +113,33 @@ describe('procesarImagen (sharp)', { timeout: 60_000 }, () => {
     const resultado = await procesar(await jpegConExif(1600, 1200));
     expect(resultado.contenido.length).toBeLessThanOrEqual(30 * 1024);
     expect(resultado.ancho).toBeLessThan(LADO_MAXIMO);
+  });
+
+  describe('comprobantes de pago (más resolución que las fotos)', () => {
+    const procesarComprobante = crearProcesadorImagen({
+      ladoMaximo: COMPROBANTE_LADO_MAXIMO,
+      bytesObjetivo: COMPROBANTE_PESO_OBJETIVO_KB * 1024,
+    });
+
+    it('una captura de teléfono 1080×2400 se guarda ENTERA (1080×2400), ≤ ~1 MB y sin EXIF', async () => {
+      const resultado = await procesarComprobante(await capturaTelefono(1080, 2400));
+      const meta = await sharp(resultado.contenido).metadata();
+      expect([meta.width, meta.height]).toEqual([1080, 2400]);
+      expect(resultado.contenido.length).toBeLessThanOrEqual(COMPROBANTE_PESO_OBJETIVO_KB * 1024);
+      expect(meta.exif).toBeUndefined();
+    });
+
+    it('una captura 1440×3200 se reduce a 2400 px de lado mayor sin deformarse', async () => {
+      const resultado = await procesarComprobante(await capturaTelefono(1440, 3200));
+      const meta = await sharp(resultado.contenido).metadata();
+      expect([meta.width, meta.height]).toEqual([1080, 2400]);
+    });
+
+    it('la misma captura como foto normal sigue reduciéndose a 1280 px', async () => {
+      const resultado = await procesarImagen(await capturaTelefono(1080, 2400));
+      const meta = await sharp(resultado.contenido).metadata();
+      expect(Math.max(meta.width, meta.height)).toBe(LADO_MAXIMO);
+    });
   });
 
   it('con un objetivo imposible no entra en un bucle: se detiene tras varias reducciones', async () => {

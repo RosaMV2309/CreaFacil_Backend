@@ -24,6 +24,29 @@ describe('cargarEnv', () => {
     expect(() => cargarEnv({ ...envValido, FOTO_MAX_MB: valor })).toThrow(/FOTO_MAX_MB/);
   });
 
+  it('comprobantes: 2400 px y 1000 KB por defecto, configurables', () => {
+    expect(cargarEnv(envValido)).toMatchObject({
+      COMPROBANTE_LADO_MAXIMO: 2400,
+      COMPROBANTE_PESO_OBJETIVO_KB: 1000,
+    });
+    expect(
+      cargarEnv({
+        ...envValido,
+        COMPROBANTE_LADO_MAXIMO: '3000',
+        COMPROBANTE_PESO_OBJETIVO_KB: '1500',
+      }),
+    ).toMatchObject({ COMPROBANTE_LADO_MAXIMO: 3000, COMPROBANTE_PESO_OBJETIVO_KB: 1500 });
+  });
+
+  it.each([
+    ['COMPROBANTE_LADO_MAXIMO', '1000'],
+    ['COMPROBANTE_LADO_MAXIMO', '5000'],
+    ['COMPROBANTE_PESO_OBJETIVO_KB', '100'],
+    ['COMPROBANTE_PESO_OBJETIVO_KB', 'mucho'],
+  ])('rechaza %s=%j', (clave, valor) => {
+    expect(() => cargarEnv({ ...envValido, [clave]: valor })).toThrow(new RegExp(clave));
+  });
+
   it('separa varios orígenes de CORS', () => {
     const env = cargarEnv({ ...envValido, CORS_ORIGIN: 'http://a.com, http://b.com' });
     expect(env.CORS_ORIGIN).toEqual(['http://a.com', 'http://b.com']);

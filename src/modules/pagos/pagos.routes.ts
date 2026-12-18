@@ -7,6 +7,11 @@ import {
   TAMANO_MAXIMO_FOTO,
 } from '../../shared/almacenamiento/almacenamiento.js';
 import { CADUCIDAD_URL_FIRMADA_POR_DEFECTO } from '../../shared/almacenamiento/cloudinary.js';
+import {
+  COMPROBANTE_LADO_MAXIMO,
+  COMPROBANTE_PESO_OBJETIVO_KB,
+  crearProcesadorImagen,
+} from '../../shared/imagenes/procesar-imagen.js';
 import { crearModuloAgenda } from '../agenda/agenda.routes.js';
 import type { ComprobadorAgenda } from '../agenda/agenda.service.js';
 import type { PrismaClient } from '../../shared/database/prisma.js';
@@ -43,6 +48,10 @@ export interface OpcionesPagos {
   readonly caducidadSegundos: number;
   /** Agenda para el aviso de cruces al confirmar el anticipo (RF-18). */
   readonly agenda: ComprobadorAgenda;
+  /** COMPROBANTE_LADO_MAXIMO: lado más largo del comprobante guardado, en px. */
+  readonly ladoMaximoComprobante: number;
+  /** COMPROBANTE_PESO_OBJETIVO_KB: peso objetivo del comprobante guardado, en KB. */
+  readonly pesoObjetivoComprobanteKb: number;
 }
 
 export interface ModuloPagos {
@@ -59,6 +68,8 @@ export function crearModuloPagos(
     tamanoMaximo: TAMANO_MAXIMO_FOTO,
     urlBase: 'http://localhost:3000',
     caducidadSegundos: CADUCIDAD_URL_FIRMADA_POR_DEFECTO,
+    ladoMaximoComprobante: COMPROBANTE_LADO_MAXIMO,
+    pesoObjetivoComprobanteKb: COMPROBANTE_PESO_OBJETIVO_KB,
     // Sin secreto explícito (p. ej. en pruebas del grupo /admin), uno aleatorio por proceso.
     secreto: randomBytes(32).toString('hex'),
     ...opciones,
@@ -74,6 +85,11 @@ export function crearModuloPagos(
     urlBase: config.urlBase,
     uuid: randomUUID,
     tamanoMaximo: config.tamanoMaximo,
+    // Comprobantes legibles: más resolución que las fotos del catálogo y de las solicitudes.
+    procesar: crearProcesadorImagen({
+      ladoMaximo: config.ladoMaximoComprobante,
+      bytesObjetivo: config.pesoObjetivoComprobanteKb * 1024,
+    }),
     // Sin agenda explícita (p. ej. pruebas del grupo /admin), la de la misma base de datos.
     agenda: config.agenda ?? crearModuloAgenda(prisma),
   });
