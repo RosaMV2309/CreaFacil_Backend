@@ -5,6 +5,10 @@ import { resolve, sep } from 'node:path';
 
 import { FOTO_MAX_MB_POR_DEFECTO } from '../shared/almacenamiento/almacenamiento.js';
 import {
+  COMPROBANTE_LADO_MAXIMO,
+  COMPROBANTE_PESO_OBJETIVO_KB,
+} from '../shared/imagenes/procesar-imagen.js';
+import {
   CADUCIDAD_URL_FIRMADA_POR_DEFECTO,
   CARPETA_CLOUDINARY_POR_DEFECTO,
   type CredencialesCloudinary,
@@ -215,6 +219,22 @@ const esquemaEnv = z
       .min(1, 'FOTO_MAX_MB debe ser al menos 1')
       .max(50, 'FOTO_MAX_MB no puede superar 50')
       .default(FOTO_MAX_MB_POR_DEFECTO),
+    /**
+     * Comprobantes de pago: lado más largo (px) y peso objetivo (KB) con que se guardan. Más que las
+     * fotos (1280 px, ~500 KB) para que una captura larga de teléfono siga siendo legible.
+     */
+    COMPROBANTE_LADO_MAXIMO: z.coerce
+      .number({ error: 'COMPROBANTE_LADO_MAXIMO debe ser un número entero de píxeles' })
+      .int('COMPROBANTE_LADO_MAXIMO debe ser un número entero de píxeles')
+      .min(1280, 'COMPROBANTE_LADO_MAXIMO debe ser al menos 1280')
+      .max(4096, 'COMPROBANTE_LADO_MAXIMO no puede superar 4096')
+      .default(COMPROBANTE_LADO_MAXIMO),
+    COMPROBANTE_PESO_OBJETIVO_KB: z.coerce
+      .number({ error: 'COMPROBANTE_PESO_OBJETIVO_KB debe ser un número entero de KB' })
+      .int('COMPROBANTE_PESO_OBJETIVO_KB debe ser un número entero de KB')
+      .min(300, 'COMPROBANTE_PESO_OBJETIVO_KB debe ser al menos 300')
+      .max(3000, 'COMPROBANTE_PESO_OBJETIVO_KB no puede superar 3000')
+      .default(COMPROBANTE_PESO_OBJETIVO_KB),
     /**
      * Solicitudes (4.1, RF-10): días mínimos de antelación de la fecha deseada (1 = desde mañana)
      * y máximo de imágenes de referencia por solicitud (cada una hasta FOTO_MAX_MB).

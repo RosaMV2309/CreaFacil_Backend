@@ -113,6 +113,8 @@ export function crearRouterApi(
     secreto: secretoEnlaces,
     caducidadSegundos: env.CLOUDINARY_URL_FIRMADA_SEGUNDOS,
     agenda,
+    ladoMaximoComprobante: env.COMPROBANTE_LADO_MAXIMO,
+    pesoObjetivoComprobanteKb: env.COMPROBANTE_PESO_OBJETIVO_KB,
   });
   router.use('/pedidos', crearPagosClienteRouter(pagos, tokens));
   router.use('/archivos', crearArchivosComprobantesRouter(pagos.servicio));
