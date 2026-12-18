@@ -3,6 +3,7 @@
  * Usuarios del dominio `pagos.creafacil.test` y catálogo con el prefijo `[pag-int] `.
  * TODOS los datos bancarios son FICTICIOS (cuenta de prueba y cédula ficticia válida).
  */
+import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -24,7 +25,7 @@ import {
 import { hoyEnZona, sumarDias } from '../../src/modules/solicitudes/solicitudes.service.js';
 import { generarHashPassword } from '../../src/shared/security/password.js';
 import { crearAlmacenamientoMemoria } from '../helpers.js';
-import { lisa } from '../imagenes-prueba.js';
+import { capturaTelefono, lisa } from '../imagenes-prueba.js';
 import { crearPrismaDePrueba, envDeIntegracion } from './base-datos.js';
 
 const DOMINIO = '@pagos.creafacil.test';
@@ -380,6 +381,21 @@ describe('pagos (integración)', () => {
   });
 
   describe('anticipo por transferencia con comprobante', () => {
+    it('una captura larga de teléfono (1080×2400) se guarda entera para que se pueda leer', async () => {
+      const pedido = await pedidoNuevo('12.00');
+      const antes = new Set(almacenamiento.archivos.keys());
+      expect((await subir(pedido.id, 'CAPTURA01', await capturaTelefono(1080, 2400))).status).toBe(
+        201,
+      );
+      const nuevas = [...almacenamiento.archivos.keys()].filter((clave) => !antes.has(clave));
+      expect(nuevas).toHaveLength(1);
+      const guardado = almacenamiento.archivos.get(nuevas[0] ?? '');
+      expect(guardado).toBeDefined();
+      const meta = await sharp(guardado).metadata();
+      expect([meta.width, meta.height]).toEqual([1080, 2400]);
+      expect(meta.exif).toBeUndefined();
+    });
+
     it('validaciones, RN-05 y roles', async () => {
       const pedido = await pedidoNuevo('15.00');
       const imagen = await imagenNueva();
