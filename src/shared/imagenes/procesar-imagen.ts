@@ -31,6 +31,13 @@ export const BYTES_OBJETIVO = 500 * 1024;
  * 8192×6144) y corta las imágenes desproporcionadas que agotarían la memoria al decodificarlas.
  */
 export const LIMITE_PIXELES = 50_000_000;
+/**
+ * Comprobantes de pago: suelen ser capturas largas de teléfono (p. ej. 1080×2400) con letra
+ * pequeña. Se guardan con más resolución que las fotos para que la administradora pueda leerlos
+ * (COMPROBANTE_LADO_MAXIMO y COMPROBANTE_PESO_OBJETIVO_KB en el .env).
+ */
+export const COMPROBANTE_LADO_MAXIMO = 2400;
+export const COMPROBANTE_PESO_OBJETIVO_KB = 1000;
 export const CALIDAD_INICIAL = 82;
 export const CALIDAD_MINIMA = 50;
 const PASO_CALIDAD = 8;
