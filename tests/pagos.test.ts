@@ -12,14 +12,16 @@ import {
   esConfiguracionPagosDePrueba,
 } from '../scripts/limpieza-configuracion-pagos.js';
 import {
+  abonoPorDefecto,
   aTexto,
   calcularAnticipo,
   errorFechaPago,
   esCedulaValida,
+  MENSAJE_ABONOS_EN_REVISION,
   MENSAJE_COMPROBANTE_DUPLICADO,
+  MENSAJE_PEDIDO_PAGADO,
   MENSAJE_REFERENCIA_DUPLICADA,
-  MENSAJE_SALDO_REGISTRADO,
-  MENSAJE_SIN_SALDO,
+  mensajeTopeAbono,
   montosDelPedido,
   normalizarReferencia,
   plazoDelAnticipo,
@@ -45,10 +47,8 @@ import {
 } from '../src/modules/pagos/pagos.schemas.js';
 import {
   crearPagosService,
-  MENSAJE_ANTICIPO_EN_REVISION,
   MENSAJE_COMPROBANTE_NO_EXISTE,
   MENSAJE_PAGO_NO_EXISTE,
-  MENSAJE_SIN_ANTICIPO,
 } from '../src/modules/pagos/pagos.service.js';
 import type { AvisoAgenda } from '../src/modules/agenda/agenda.calculo.js';
 import type { ComprobadorAgenda } from '../src/modules/agenda/agenda.service.js';
@@ -196,6 +196,75 @@ describe('referencia, resumen, plazo y fecha (funciones puras)', () => {
     });
   });
 
+  it('abonos (4.8a): parcial, más del mínimo, total, en revisión y rechazados', () => {
+    const abono = (estado: 'CONFIRMADO' | 'PENDIENTE_REVISION' | 'RECHAZADO', monto: string) => ({
+      tipo: 'ABONO' as const,
+      estado,
+      monto,
+    });
+    // Parcial (menos del mínimo): no asegura el pedido.
+    expect(resumirPagos(montos, [abono('CONFIRMADO', '2.00')])).toMatchObject({
+      minimo: '5.00',
+      estadoAnticipo: 'PENDIENTE',
+      anticipoConfirmado: false,
+      totalPagado: '2.00',
+      saldoPendiente: '8.00',
+      maximoPermitido: '8.00',
+      faltaParaMinimo: '3.00',
+    });
+    // Varios abonos que suman el mínimo (también los ANTICIPO anteriores cuentan).
+    expect(
+      resumirPagos(montos, [
+        { tipo: 'ANTICIPO', estado: 'CONFIRMADO', monto: '3.00' },
+        abono('CONFIRMADO', '2.00'),
+      ]),
+    ).toMatchObject({
+      estadoAnticipo: 'CONFIRMADO',
+      anticipoConfirmado: true,
+      faltaParaMinimo: '0.00',
+    });
+    // Más del mínimo: reduce el saldo pendiente.
+    expect(resumirPagos(montos, [abono('CONFIRMADO', '7.50')])).toMatchObject({
+      anticipoConfirmado: true,
+      saldoPagado: false,
+      saldoPendiente: '2.50',
+    });
+    // Total de una vez.
+    expect(resumirPagos(montos, [abono('CONFIRMADO', '10.00')])).toMatchObject({
+      estadoSaldo: 'PAGADO',
+      saldoPagado: true,
+      saldoPendiente: '0.00',
+      maximoPermitido: '0.00',
+    });
+    // En revisión: reduce el máximo pero no el saldo; los rechazados no cuentan.
+    expect(
+      resumirPagos(montos, [
+        abono('PENDIENTE_REVISION', '4.00'),
+        abono('RECHAZADO', '6.00'),
+        abono('CONFIRMADO', '1.00'),
+      ]),
+    ).toMatchObject({
+      estadoAnticipo: 'EN_REVISION',
+      totalEnRevision: '4.00',
+      saldoPendiente: '9.00',
+      maximoPermitido: '5.00',
+    });
+  });
+
+  it('abono por defecto: lo que falta para el mínimo sin cubrir; si no, todo lo que falta', () => {
+    const r = (pagos: Parameters<typeof resumirPagos>[1]) => resumirPagos(montos, pagos);
+    expect(abonoPorDefecto(r([]))).toBe('5.00');
+    expect(
+      abonoPorDefecto(r([{ tipo: 'ABONO', estado: 'PENDIENTE_REVISION', monto: '3.00' }])),
+    ).toBe('2.00');
+    expect(abonoPorDefecto(r([{ tipo: 'ABONO', estado: 'CONFIRMADO', monto: '6.00' }]))).toBe(
+      '4.00',
+    );
+    expect(
+      abonoPorDefecto(r([{ tipo: 'ABONO', estado: 'PENDIENTE_REVISION', monto: '5.00' }])),
+    ).toBe('5.00');
+  });
+
   it('plazo: sin plazo no avisa; vencido solo sin anticipo confirmado y sin cancelar', () => {
     const creado = new Date('2026-12-10T10:00:00.000Z');
     expect(plazoDelAnticipo(creado, null, false, false, AHORA)).toEqual({
@@ -272,8 +341,12 @@ describe('esquemas de pagos', () => {
     expect(esquemaReferencia.safeParse(1234).error?.issues[0]?.message).toBe(MENSAJE_REFERENCIA);
     const efectivo = (cuerpo: unknown) =>
       esquemasPagoEfectivo.body.safeParse(cuerpo).error?.issues.map((i) => i.message) ?? [];
-    expect(efectivo({})).toContain('El tipo de pago es obligatorio (ANTICIPO o SALDO)');
-    expect(efectivo({ tipo: 'TOTAL' })).toContain('El tipo de pago debe ser ANTICIPO o SALDO');
+    // 4.8a: el tipo es opcional (todo pago nuevo es un ABONO); el monto sigue siendo obligatorio.
+    expect(efectivo({})).toContain('El monto es obligatorio');
+    expect(efectivo({}).some((m) => m.startsWith('El tipo'))).toBe(false);
+    expect(efectivo({ tipo: 'TOTAL' })).toContain(
+      'El tipo de pago debe ser ANTICIPO, SALDO o ABONO',
+    );
     const rechazo = (cuerpo: unknown) =>
       esquemasRechazar.body.safeParse(cuerpo).error?.issues[0]?.message;
     expect(rechazo({})).toBe('El motivo del rechazo es obligatorio');
@@ -290,11 +363,27 @@ describe('esquemas de pagos', () => {
     );
   });
 
-  it('formulario del comprobante: campos vacíos = no enviados; campos extra → error', () => {
-    const vacio = esquemasSubirComprobante.body.safeParse({ referencia: ' ', fechaPago: '' });
+  it('formulario del comprobante: campos vacíos = no enviados; monto opcional; campos extra → error', () => {
+    const vacio = esquemasSubirComprobante.body.safeParse({
+      referencia: ' ',
+      fechaPago: '',
+      monto: '',
+    });
     expect(vacio.error?.issues.map((i) => i.path.join('.'))).toEqual(['referencia', 'fechaPago']);
+    const conMonto = esquemasSubirComprobante.body.safeParse({
+      referencia: 'ABCD',
+      fechaPago: HOY,
+      monto: '2.5',
+    });
+    expect(conMonto.success && conMonto.data.monto).toBe('2.50');
+    for (const monto of ['0', '-1', '1.234']) {
+      expect(
+        esquemasSubirComprobante.body.safeParse({ referencia: 'ABCD', fechaPago: HOY, monto })
+          .success,
+      ).toBe(false);
+    }
     expect(
-      esquemasSubirComprobante.body.safeParse({ referencia: 'ABCD', fechaPago: HOY, monto: '1' })
+      esquemasSubirComprobante.body.safeParse({ referencia: 'ABCD', fechaPago: HOY, tipo: 'SALDO' })
         .success,
     ).toBe(false);
   });
@@ -492,7 +581,7 @@ describe('servicio de pagos: comprobante', () => {
     const casos: [{ referencia: boolean; hash: boolean }, string][] = [
       [{ referencia: true, hash: false }, MENSAJE_REFERENCIA_DUPLICADA],
       [{ referencia: false, hash: true }, MENSAJE_COMPROBANTE_DUPLICADO],
-      [{ referencia: false, hash: false }, MENSAJE_ANTICIPO_EN_REVISION],
+      [{ referencia: false, hash: false }, MENSAJE_REFERENCIA_DUPLICADA],
     ];
     for (const [duplicado, mensaje] of casos) {
       // 1.ª consulta (antes de guardar): sin duplicados; 2.ª (tras el P2002): el choque.
@@ -506,36 +595,61 @@ describe('servicio de pagos: comprobante', () => {
     ]).toEqual([]);
   });
 
-  it('pedido sin anticipo (0.00): 409 para el cliente y para la admin', async () => {
+  it('abonos: tope de lo que falta, pedido pagado y abonos en revisión que lo cubren todo', async () => {
     const { servicio, estado } = preparar();
-    estado.pedido = { ...estado.pedido, montoAnticipo: '0.00' };
+    const efectivo = (monto: string) =>
+      capturar(
+        servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', {
+          monto,
+          fechaPago: HOY,
+          comentario: null,
+        }),
+      );
+    // Precio 10.00, nada pagado: 10.01 supera lo que falta → 400 en «monto».
+    await expect(efectivo('10.01')).resolves.toMatchObject({
+      estado: 400,
+      detalles: [{ campo: 'monto', mensaje: mensajeTopeAbono('10.00') }],
+    });
+    // Sin monto, el cliente abona lo que falta para el mínimo (5.00).
+    await servicio.subirComprobante(CLIENTE, PEDIDO, datosSubida, { contenido: JPEG });
+    expect(estado.registrados.at(-1)).toMatchObject({ tipo: 'ABONO', monto: '5.00' });
+    // Con un abono de 3.00 en revisión, lo que falta para el mínimo sin cubrir es 2.00.
+    estado.pedido = { ...estado.pedido, pagos: [{ ...pagoBase, monto: '3.00' }] };
+    await servicio.subirComprobante(CLIENTE, PEDIDO, datosSubida, { contenido: JPEG });
+    expect(estado.registrados.at(-1)).toMatchObject({ monto: '2.00' });
+    // Mínimo ya confirmado: sin monto propone todo lo que falta (10 − 6 = 4.00).
+    estado.pedido = {
+      ...estado.pedido,
+      pagos: [{ ...pagoBase, monto: '6.00', estado: 'CONFIRMADO' }],
+    };
+    await servicio.subirComprobante(CLIENTE, PEDIDO, datosSubida, { contenido: JPEG });
+    expect(estado.registrados.at(-1)).toMatchObject({ monto: '4.00' });
+    // Abonos en revisión por todo lo que falta → 409.
+    estado.pedido = { ...estado.pedido, pagos: [{ ...pagoBase, monto: '10.00' }] };
     await expect(
       capturar(servicio.subirComprobante(CLIENTE, PEDIDO, datosSubida, { contenido: JPEG })),
-    ).resolves.toMatchObject({ estado: 409, message: MENSAJE_SIN_ANTICIPO });
+    ).resolves.toMatchObject({ estado: 409, message: MENSAJE_ABONOS_EN_REVISION });
+    // Todo confirmado → 409 «ya está pagado».
+    estado.pedido = {
+      ...estado.pedido,
+      pagos: [{ ...pagoBase, monto: '10.00', estado: 'CONFIRMADO' }],
+    };
+    await expect(efectivo('0.01')).resolves.toMatchObject({
+      estado: 409,
+      message: MENSAJE_PEDIDO_PAGADO,
+    });
+    // Pedido sin mínimo (0.00): admite abonos hasta el precio.
+    estado.pedido = { ...estado.pedido, montoAnticipo: '0.00', pagos: [] };
     await expect(
-      capturar(
-        servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', {
-          tipo: 'ANTICIPO',
-          monto: '0.01',
-          fechaPago: HOY,
-          comentario: null,
-        }),
-      ),
-    ).resolves.toMatchObject({ estado: 409, message: MENSAJE_SIN_ANTICIPO });
-    estado.pedido = { ...estado.pedido, montoAnticipo: '10.00' };
-    await expect(
-      capturar(
-        servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', {
-          tipo: 'SALDO',
-          monto: '0.01',
-          fechaPago: HOY,
-          comentario: null,
-        }),
-      ),
-    ).resolves.toMatchObject({ estado: 409, message: MENSAJE_SIN_SALDO });
+      servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', {
+        monto: '10.00',
+        fechaPago: HOY,
+        comentario: null,
+      }),
+    ).resolves.toMatchObject({ pedidoId: PEDIDO });
   });
 
-  it('carrera al registrar el saldo de la admin → 409 «saldo registrado»; fecha futura → 400', async () => {
+  it('carreras de la admin: referencia repetida → 409; el abono ya no cabe → 409 con el máximo; fecha futura → 400', async () => {
     const { servicio, estado } = preparar();
     estado.registrar = 'carrera';
     await expect(
@@ -547,7 +661,20 @@ describe('servicio de pagos: comprobante', () => {
           comentario: null,
         }),
       ),
-    ).resolves.toMatchObject({ estado: 409, message: MENSAJE_SALDO_REGISTRADO });
+    ).resolves.toMatchObject({ estado: 409, message: MENSAJE_REFERENCIA_DUPLICADA });
+    estado.registrar = 'excede';
+    await expect(
+      capturar(
+        servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', {
+          monto: '5.00',
+          fechaPago: HOY,
+          comentario: null,
+        }),
+      ),
+    ).resolves.toMatchObject({ estado: 409, message: mensajeTopeAbono('10.00') });
+    await expect(
+      capturar(servicio.subirComprobante(CLIENTE, PEDIDO, datosSubida, { contenido: JPEG })),
+    ).resolves.toMatchObject({ estado: 409, message: mensajeTopeAbono('10.00') });
     await expect(
       capturar(
         servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', {
@@ -592,9 +719,9 @@ describe('servicio de pagos: aviso de agenda al confirmar el anticipo (RF-18, RN
     expect(estado.registrados).toHaveLength(1);
   });
 
-  it('el saldo no cambia la agenda: avisoAgenda null', async () => {
+  it('un abono que no completa el mínimo no cambia la agenda: avisoAgenda null', async () => {
     const { servicio, comprobar } = conAgenda();
-    const res = await servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', efectivo('SALDO', '5.00'));
+    const res = await servicio.registrarAdmin(ADMIN, PEDIDO, 'EFECTIVO', efectivo('SALDO', '4.99'));
     expect(res.avisoAgenda).toBeNull();
     expect(comprobar).not.toHaveBeenCalled();
   });
@@ -612,8 +739,14 @@ describe('servicio de pagos: aviso de agenda al confirmar el anticipo (RF-18, RN
     await expect(sinAgenda.servicio.confirmar(ADMIN, PAGO)).resolves.toMatchObject({
       avisoAgenda: null,
     });
-    preparado.estado.pago = { ...pagoBase, tipo: 'SALDO' };
+    // Un abono que no llega al mínimo, o un pedido que ya ocupa la agenda: sin aviso.
+    preparado.estado.pago = { ...pagoBase, monto: '1.00' };
     preparado.estado.pedido = { ...preparado.estado.pedido, estado: 'LISTO' };
+    await expect(preparado.servicio.confirmar(ADMIN, PAGO)).resolves.toMatchObject({
+      avisoAgenda: null,
+    });
+    preparado.estado.pago = pagoBase;
+    preparado.estado.pedido = { ...preparado.estado.pedido, anticipoConfirmadoEn: AHORA };
     await expect(preparado.servicio.confirmar(ADMIN, PAGO)).resolves.toMatchObject({
       avisoAgenda: null,
     });
