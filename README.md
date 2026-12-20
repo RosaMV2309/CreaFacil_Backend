@@ -91,25 +91,25 @@ Para explorar los datos: `npm run db:studio` (Prisma Studio en el navegador) o
 Tablas en `snake_case` (`@@map`/`@map`); ids UUID; importes en `Decimal(12,2)` (nunca `Float`);
 `createdAt`/`updatedAt` en todas las entidades principales.
 
-| Modelo (tabla)                                                 | Contenido                                                                    | Requisitos               |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------ |
-| `Usuario` (`usuarios`)                                         | nombre, email único, `passwordHash`, teléfono, `rol`, `activo`               | RF-01, RF-02, RNF-01     |
-| `Categoria` (`categorias`)                                     | nombre único, descripción, `activa`, `orden`                                 | RF-03, RF-22             |
-| `Servicio` (`servicios`)                                       | categoría, descripción, dimensiones orientativas, observaciones, `activo`    | RF-03, RF-04, RF-05      |
-| `ImagenServicio` (`imagenes_servicio`)                         | fotografías de referencia con su orden                                       | RF-04                    |
-| `ServicioMaterial` (`servicios_materiales`)                    | materiales habituales del servicio                                           | RF-04                    |
-| `Material` (`materiales`)                                      | nombre único, unidad, `precioUnitario` (Decimal), `activo`                   | RF-08, RF-22             |
-| `ConfiguracionPrecios` (`configuraciones_precios`)             | mano de obra por hora, factor BAJA/MEDIA/ALTA, vigencia                      | RF-08                    |
-| `Cotizacion` (`cotizaciones`)                                  | dimensiones, cantidad, detalles, complejidad, valores copiados, `esEstimada` | RF-06, 07, 09, 11, RN-01 |
-| `DetalleCotizacionMaterial` (`detalles_cotizacion_materiales`) | cantidad y precio unitario **copiado** al calcular                           | RF-06, RF-07             |
-| `Solicitud` (`solicitudes`)                                    | descripción, fecha deseada, cotización opcional, estado                      | RF-10, RF-21, RF-19      |
-| `ImagenSolicitud` (`imagenes_solicitud`)                       | imágenes de referencia del cliente                                           | RF-10                    |
-| `Pedido` (`pedidos`)                                           | origen único, `precioAcordado` copiado, fechas previstas, duración, estado   | RF-12, 13, 15-17, RN-02  |
-| `HistorialEstadoPedido` (`historial_estados_pedido`)           | estado anterior y nuevo, usuario, comentario, fecha                          | RF-13                    |
-| `Notificacion` (`notificaciones`)                              | tipo, título, mensaje, `leida`, referencia                                   | RF-20                    |
-| `DispositivoFcm` (`dispositivos_fcm`)                          | token FCM único y plataforma                                                 | RF-20, RNF-09            |
-| `ConfiguracionPagos` (`configuracion_pagos`)                   | una sola fila: cuenta, porcentaje del anticipo, plazo, política, quién       | v1.1, RNF-01             |
-| `Pago` (`pagos`)                                               | anticipo/saldo, método, monto exacto, estado, referencia, comprobante        | v1.1, RF-13, RF-23       |
+| Modelo (tabla)                                                 | Contenido                                                                           | Requisitos               |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
+| `Usuario` (`usuarios`)                                         | nombre, email único, `passwordHash`, teléfono, `rol`, `activo`                      | RF-01, RF-02, RNF-01     |
+| `Categoria` (`categorias`)                                     | nombre único, descripción, `activa`, `orden`                                        | RF-03, RF-22             |
+| `Servicio` (`servicios`)                                       | categoría, descripción, dimensiones orientativas, observaciones, `activo`           | RF-03, RF-04, RF-05      |
+| `ImagenServicio` (`imagenes_servicio`)                         | fotografías de referencia con su orden                                              | RF-04                    |
+| `ServicioMaterial` (`servicios_materiales`)                    | materiales habituales del servicio                                                  | RF-04                    |
+| `Material` (`materiales`)                                      | nombre único, unidad, `precioUnitario` (Decimal), `activo`                          | RF-08, RF-22             |
+| `ConfiguracionPrecios` (`configuraciones_precios`)             | mano de obra por hora, factor BAJA/MEDIA/ALTA, vigencia                             | RF-08                    |
+| `Cotizacion` (`cotizaciones`)                                  | dimensiones, cantidad, detalles, complejidad, valores copiados, `esEstimada`        | RF-06, 07, 09, 11, RN-01 |
+| `DetalleCotizacionMaterial` (`detalles_cotizacion_materiales`) | cantidad y precio unitario **copiado** al calcular                                  | RF-06, RF-07             |
+| `Solicitud` (`solicitudes`)                                    | descripción, fecha deseada, cotización opcional, estado                             | RF-10, RF-21, RF-19      |
+| `ImagenSolicitud` (`imagenes_solicitud`)                       | imágenes de referencia del cliente                                                  | RF-10                    |
+| `Pedido` (`pedidos`)                                           | origen único, `precioAcordado` copiado, fechas previstas, duración, estado          | RF-12, 13, 15-17, RN-02  |
+| `HistorialEstadoPedido` (`historial_estados_pedido`)           | estado anterior y nuevo, usuario, comentario, fecha                                 | RF-13                    |
+| `Notificacion` (`notificaciones`)                              | tipo, título, mensaje, `leida`, referencia                                          | RF-20                    |
+| `DispositivoFcm` (`dispositivos_fcm`)                          | token FCM único y plataforma                                                        | RF-20, RNF-09            |
+| `ConfiguracionPagos` (`configuracion_pagos`)                   | una sola fila: cuenta, porcentaje del anticipo, plazo, política, quién              | v1.1, RNF-01             |
+| `Pago` (`pagos`)                                               | abono (o anticipo/saldo anteriores), método, monto, estado, referencia, comprobante | v1.1, RF-13, RF-23       |
 
 Enums: `Rol` (CLIENTE, ADMIN), `NivelComplejidad` (BAJA, MEDIA, ALTA), `EstadoCotizacion` y
 `EstadoSolicitud` (PENDIENTE, ENVIADA, ACEPTADA, RECHAZADA), `EstadoPedido` (PENDIENTE, EN_PROCESO,
@@ -1392,11 +1392,11 @@ devoluciones automáticas, contabilidad ni impuestos, cancelaciones automáticas
 | GET    | `/api/v1/admin/configuracion-pagos`                    | ADMIN   | Configuración (sin configurar: `configurada: false`, Banco Pichincha y 50 % por defecto)    |
 | PUT    | `/api/v1/admin/configuracion-pagos`                    | ADMIN   | Reemplaza la configuración y guarda quién y cuándo                                          |
 | GET    | `/api/v1/pedidos/:id/pago`                             | CLIENTE | Montos, estados, cuenta (solo si debe algo), plazo, política y sus pagos (ajeno → 404)      |
-| POST   | `/api/v1/pedidos/:id/pagos`                            | CLIENTE | multipart `referencia`, `fechaPago`, `comprobante` (imagen) → anticipo PENDIENTE_REVISION   |
+| POST   | `/api/v1/pedidos/:id/pagos`                            | CLIENTE | multipart `referencia`, `fechaPago`, `monto?`, `comprobante` → abono PENDIENTE_REVISION     |
 | GET    | `/api/v1/pedidos/:id/pagos/:pagoId/comprobante`        | CLIENTE | Enlace temporal `{ url, caducaEn }` de SU comprobante                                       |
 | GET    | `/api/v1/admin/pedidos/:id/pago`                       | ADMIN   | Lo mismo que el cliente + cliente y pagos con `comentario`, `registradoPor`, `revisadoPor`  |
-| POST   | `/api/v1/admin/pedidos/:id/pagos/efectivo`             | ADMIN   | `{ tipo, monto, fechaPago, comentario? }` → CONFIRMADO (sin comprobante)                    |
-| POST   | `/api/v1/admin/pedidos/:id/pagos/transferencia`        | ADMIN   | `{ tipo, monto, fechaPago, referencia, comentario? }` → CONFIRMADO (verificada por ella)    |
+| POST   | `/api/v1/admin/pedidos/:id/pagos/efectivo`             | ADMIN   | `{ monto, fechaPago, comentario?, tipo? }` → abono CONFIRMADO (sin comprobante)             |
+| POST   | `/api/v1/admin/pedidos/:id/pagos/transferencia`        | ADMIN   | `{ monto, fechaPago, referencia, comentario?, tipo? }` → abono CONFIRMADO                   |
 | GET    | `/api/v1/admin/pagos?estado&tipo&pagina&porPagina`     | ADMIN   | Bandeja con pedido, cliente y monto (con `estado=PENDIENTE_REVISION`, lo más antiguo antes) |
 | PATCH  | `/api/v1/admin/pagos/:id/confirmar`                    | ADMIN   | Solo desde PENDIENTE_REVISION (si no, 409); sin cuerpo                                      |
 | PATCH  | `/api/v1/admin/pagos/:id/rechazar`                     | ADMIN   | `{ motivo }` (5–500); solo desde PENDIENTE_REVISION (si no, 409)                            |
@@ -1432,10 +1432,30 @@ porque el repositorio es público.) `numeroCuenta`: solo dígitos (6–20). `ced
 - **El anticipo se FIJA al crear el pedido** (`pedidos.porcentaje_anticipo` y `monto_anticipo`) con el porcentaje vigente
   (50 % si aún no hay configuración). Como RN-02: si después cambia el porcentaje, **no** altera los pedidos existentes. Los
   pedidos anteriores a esta migración (anticipo `null`) se calculan con el porcentaje vigente y se fijan con su primer pago.
-- El cliente **nunca** envía el monto: el del comprobante es el anticipo exacto. El efectivo/transferencia que registra la
-  administradora debe ser **exactamente** el pendiente de ese tipo (si no, 400 en `monto`: «El monto debe ser exactamente
-  $ 5.16 (el anticipo pendiente del pedido).»).
-- Anticipo 0.00 (precios ínfimos con porcentajes bajos): no hay nada que pagar; se da por confirmado al crear el pedido.
+- Anticipo 0.00 (precios ínfimos con porcentajes bajos): no hay mínimo; el pedido se da por asegurado al crearlo.
+
+### Abonos (4.8a, borrador v1.1 §6) — **migración `20261219120000_abonos`**
+
+El cliente puede pagar en **varios abonos**, más del mínimo o el total. El «anticipo» pasa a ser el **mínimo** para asegurar
+el pedido (porcentaje configurable, fijado al crearlo).
+
+- **Cada abono** (`tipo: "ABONO"`) lleva su monto (> 0, dos decimales) y, si es transferencia, su referencia y su
+  comprobante. Cada uno se confirma o se rechaza a mano. El efectivo o la transferencia que registra la administradora nacen
+  CONFIRMADOS. El campo `tipo` del panel es opcional y se ignora (compatibilidad).
+- **Monto por defecto del cliente** (si no envía `monto`, como la app anterior): lo que falta para el mínimo sin contar lo
+  que ya está en revisión; si el mínimo ya está cubierto, todo lo que falta.
+- **Tope:** un abono nunca supera `precio − confirmados − en revisión` (`maximoPermitido`). Si lo supera → **400** en `monto`
+  («El abono no puede superar $ X: es lo que falta por pagar, contando los abonos en revisión.»). Si no queda nada →
+  **409** («Este pedido ya está pagado…» o «Los abonos en revisión ya cubren todo lo que falta…»).
+- **Pagos simultáneos:** registrar, confirmar y rechazar **bloquean el pedido** (`SELECT … FOR UPDATE`) y vuelven a
+  comprobar el tope dentro de la transacción. Dos abonos a la vez nunca superan el precio: el segundo recibe 409 con lo que
+  queda.
+- **RN-06 (ajustada):** el pedido entra en la agenda cuando la **suma de abonos CONFIRMADOS alcanza el mínimo**. Se
+  recalcula al registrar, confirmar y **rechazar** un abono (saldo, máximo y agenda).
+- Los pagos anteriores (`ANTICIPO` y `SALDO`) **no cambian** y cuentan como abonos.
+- Resumen `pagos` (todas las vistas de pedido y `GET …/pago`) añade: `minimo`, `totalEnRevision`, `saldoPendiente`
+  (`precio − confirmados`), `maximoPermitido` y `faltaParaMinimo`. `anticipoConfirmado` = mínimo alcanzado;
+  `saldoPagado` = precio cubierto; `totalPagado` = suma de confirmados.
 
 ### Estados
 
@@ -1448,20 +1468,22 @@ porque el repositorio es público.) `numeroCuenta`: solo dígitos (6–20). `ced
   `ocupaAgenda`, `anticipoVenceEn` y `anticipoVencido`.
 - **Pago final al entregar** (d4 del borrador): `PATCH /admin/pedidos/:id/estado` con
   `{ "estado": "ENTREGADO", "pagoSaldo": { "metodo": "TRANSFERENCIA", "fechaPago": "2026-12-11", "referencia": "123456" } }`
-  crea el pago SALDO CONFIRMADO por el monto exacto **en la misma transacción** (si el pago falla, el pedido no cambia).
-  `referencia` es obligatoria en transferencia y no se admite en efectivo; `pagoSaldo` solo con ENTREGADO (400). Sin
-  `pagoSaldo`, el saldo queda pendiente y se registra después. **No se bloquea** la entrega con el anticipo sin confirmar: la
-  respuesta trae `avisoPagos` (p. ej. «El anticipo de $ 4.50 no está confirmado.»), como RN-04: la encargada decide.
+  crea el **último abono** CONFIRMADO por **todo lo que falta** (sin contar lo en revisión) **en la misma transacción**, con
+  el pedido bloqueado (si el abono falla, el pedido no cambia). `referencia` es obligatoria en transferencia y no se admite
+  en efectivo; `pagoSaldo` solo con ENTREGADO (400). Sin `pagoSaldo`, el saldo queda pendiente y se registra después (también
+  por partes). **No se bloquea** la entrega con saldo pendiente: la respuesta trae `avisoPagos` (p. ej. «No se alcanzó el
+  mínimo de $ 4.50: hay $ 0.00 confirmados.», «Queda un saldo pendiente de $ 9.00…», «Hay $ 2.00 en abonos por revisar.»),
+  como RN-04: la encargada decide.
 - `fechaPago`: `AAAA-MM-DD`, no posterior a hoy (Ecuador) ni de hace más de un año. Pedido CANCELADO → no se registran pagos
   (409).
 
 ### Duplicados (409)
 
 La misma **referencia** (normalizada: sin espacios ni guiones y en mayúsculas, `ab-12 34` = `AB1234`) o el mismo **archivo**
-(huella **SHA-256** del archivo tal como se subió) no se aceptan dos veces entre pagos **no rechazados**. Tampoco dos
-anticipos o dos saldos vigentes en el mismo pedido. Lo garantizan índices únicos (`referencia_vigente`, `hash_vigente` y
-`pedido_id + tipo_vigente`, que se vacían al rechazar), así que también con peticiones **simultáneas** gana una sola y la otra
-recibe 409 con el motivo. Al rechazar un pago, su referencia y su archivo quedan libres para volver a enviarlos.
+(huella **SHA-256** del archivo tal como se subió) no se aceptan dos veces entre pagos **no rechazados**. Lo garantizan los
+índices únicos `referencia_vigente` y `hash_vigente` (se vacían al rechazar), así que también con peticiones **simultáneas**
+gana una sola y la otra recibe 409 con el motivo. Al rechazar un pago, su referencia y su archivo quedan libres para volver a
+enviarlos. Desde la 4.8a se admiten varios abonos por pedido (ya no existe el índice `pedido_id + tipo_vigente`).
 
 ### Privacidad (RN-05, RNF-01, RNF-04)
 
@@ -1479,10 +1501,10 @@ recibe 409 con el motivo. Al rechazar un pago, su referencia y su archivo quedan
   HMAC usa un ámbito propio (`comprobante-pago`), así que un enlace de una imagen de solicitud no sirve para un comprobante.
 - El cliente no ve quién registró o revisó cada pago ni el `comentario` interno; sí ve el `motivoRechazo`.
 
-### RN-06 (propuesta del borrador)
+### RN-06 (ajustada en el borrador con los abonos)
 
-Al confirmar el anticipo (transferencia verificada o efectivo) se guarda `pedidos.anticipo_confirmado_en` y las vistas exponen
-`ocupaAgenda: true`. La [agenda](#agenda-rf-15-rf-17-rf-18-rf-19-rn-03-rn-04-rn-06-propuesta) usa ese dato: los pedidos
+Cuando la suma de abonos confirmados alcanza el mínimo (transferencias verificadas o efectivo) se guarda
+`pedidos.anticipo_confirmado_en` y las vistas exponen `ocupaAgenda: true`. La [agenda](#agenda-rf-15-rf-17-rf-18-rf-19-rn-03-rn-04-rn-06-propuesta) usa ese dato: los pedidos
 sin anticipo confirmado son **tentativos**.
 
 ## Agenda (RF-15, RF-17, RF-18, RF-19, RN-03, RN-04, RN-06 propuesta)
