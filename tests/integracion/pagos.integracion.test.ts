@@ -11,14 +11,13 @@ import { createHash, createHmac } from 'node:crypto';
 
 import { crearApp } from '../../src/app.js';
 import {
+  MENSAJE_ABONOS_EN_REVISION,
   MENSAJE_COMPROBANTE_DUPLICADO,
+  MENSAJE_PEDIDO_PAGADO,
   MENSAJE_REFERENCIA_DUPLICADA,
-  MENSAJE_SALDO_REGISTRADO,
+  mensajeTopeAbono,
 } from '../../src/modules/pagos/calculo-pagos.js';
 import {
-  MENSAJE_ANTICIPO_CONFIRMADO,
-  MENSAJE_ANTICIPO_EN_REVISION,
-  MENSAJE_ANTICIPO_EN_REVISION_ADMIN,
   MENSAJE_PEDIDO_CANCELADO,
   MENSAJE_SIN_DATOS_CUENTA,
 } from '../../src/modules/pagos/pagos.service.js';
@@ -181,12 +180,16 @@ describe('pagos (integración)', () => {
     imagen?: Buffer,
     token = tokens.cliente,
     fechaPago = hoy,
+    monto?: string,
   ) {
     let peticion = request(app)
       .post(`/api/v1/pedidos/${pedidoId}/pagos`)
       .set(auth(token))
       .field('referencia', referencia)
       .field('fechaPago', fechaPago);
+    if (monto !== undefined) {
+      peticion = peticion.field('monto', monto);
+    }
     if (imagen) {
       peticion = peticion.attach('comprobante', imagen, 'comprobante.jpg');
     }
@@ -433,7 +436,7 @@ describe('pagos (integración)', () => {
       await expect(prisma.pago.count({ where: { pedidoId: pedido.id } })).resolves.toBe(0);
     });
 
-    it('sube el comprobante: monto exacto del servidor, en revisión y sin segundo envío', async () => {
+    it('abonos del cliente: sin monto, el mínimo; tope de lo que falta; varios en revisión', async () => {
       const pedido = await pedidoNuevo('19.88');
       const res = await subir(pedido.id, ' ab-12 34 ', await imagenNueva());
       expect(res.status).toBe(201);
@@ -441,12 +444,16 @@ describe('pagos (integración)', () => {
       expect(vista).toMatchObject({
         estadoAnticipo: 'EN_REVISION',
         anticipoConfirmado: false,
-        puedeSubirComprobante: false,
+        // Aún falta pagar 9.94 (el resto): puede subir otro abono.
+        puedeSubirComprobante: true,
         ocupaAgenda: false,
+        minimo: '9.94',
+        totalEnRevision: '9.94',
+        maximoPermitido: '9.94',
       });
       expect(vista.pagosRegistrados).toEqual([
         expect.objectContaining({
-          tipo: 'ANTICIPO',
+          tipo: 'ABONO',
           metodo: 'TRANSFERENCIA',
           monto: '9.94',
           estado: 'PENDIENTE_REVISION',
@@ -457,12 +464,38 @@ describe('pagos (integración)', () => {
       ]);
       // El cliente no ve quién registró ni comentarios internos.
       expect(vista.pagosRegistrados[0]).not.toHaveProperty('registradoPor');
-      const segundo = await subir(pedido.id, 'OTRA9999', await imagenNueva());
-      expect(segundo.status).toBe(409);
-      expect(error(segundo).mensaje).toBe(MENSAJE_ANTICIPO_EN_REVISION);
-      const enRevision = await efectivo(pedido.id, { tipo: 'ANTICIPO', monto: '9.94' });
+      // Más de lo que falta → 400 en «monto».
+      const demasiado = await subir(
+        pedido.id,
+        'OTRA9999',
+        await imagenNueva(),
+        tokens.cliente,
+        hoy,
+        '9.95',
+      );
+      expect(demasiado.status).toBe(400);
+      expect(error(demasiado).detalles?.[0]).toMatchObject({
+        campo: 'monto',
+        mensaje: mensajeTopeAbono('9.94'),
+      });
+      // El resto, exacto: segundo abono en revisión.
+      const segundo = await subir(
+        pedido.id,
+        'OTRA9999',
+        await imagenNueva(),
+        tokens.cliente,
+        hoy,
+        '9.94',
+      );
+      expect(segundo.status).toBe(201);
+      expect(segundo.body).toMatchObject({ puedeSubirComprobante: false, maximoPermitido: '0.00' });
+      // Los abonos en revisión ya cubren todo: ni el cliente ni la admin pueden registrar más.
+      const tercero = await subir(pedido.id, 'TERCERA9', await imagenNueva());
+      expect(tercero.status).toBe(409);
+      expect(error(tercero).mensaje).toBe(MENSAJE_ABONOS_EN_REVISION);
+      const enRevision = await efectivo(pedido.id, { monto: '0.01' });
       expect(enRevision.status).toBe(409);
-      expect(error(enRevision).mensaje).toBe(MENSAJE_ANTICIPO_EN_REVISION_ADMIN);
+      expect(error(enRevision).mensaje).toBe(MENSAJE_ABONOS_EN_REVISION);
     });
 
     it('duplicados: misma referencia normalizada o mismo archivo → 409 (también en otro pedido)', async () => {
@@ -493,14 +526,32 @@ describe('pagos (integración)', () => {
       expect(perdedor && error(perdedor).mensaje).toBe(MENSAJE_REFERENCIA_DUPLICADA);
       expect(almacenamiento.archivos.size).toBe(archivosAntes + 1);
 
-      // Mismo pedido a la vez con referencias y archivos distintos: un solo anticipo vigente.
+      // Mismo pedido a la vez: dos abonos de 6.00 sobre un precio de 9.00. El pedido se bloquea
+      // y el segundo ve al primero: uno gana y el otro recibe 409 con lo que queda (3.00).
       const tres = await pedidoNuevo('9.00');
+      const archivosTres = almacenamiento.archivos.size;
       const mismos = await Promise.all([
-        subir(tres.id, 'MISMOPED1', await imagenNueva()),
-        subir(tres.id, 'MISMOPED2', await imagenNueva()),
+        subir(tres.id, 'MISMOPED1', await imagenNueva(), tokens.cliente, hoy, '6.00'),
+        subir(tres.id, 'MISMOPED2', await imagenNueva(), tokens.cliente, hoy, '6.00'),
       ]);
       expect(mismos.map((r) => r.status).sort()).toEqual([201, 409]);
+      const sinCaber = mismos.find((r) => r.status === 409);
+      expect(sinCaber && error(sinCaber).mensaje).toBe(mensajeTopeAbono('3.00'));
       await expect(prisma.pago.count({ where: { pedidoId: tres.id } })).resolves.toBe(1);
+      expect(almacenamiento.archivos.size).toBe(archivosTres + 1);
+
+      // También con la administradora: dos efectivos simultáneos de 6.00 nunca superan el precio.
+      const cuatro = await pedidoNuevo('9.00');
+      const efectivos = await Promise.all([
+        efectivo(cuatro.id, { monto: '6.00' }),
+        efectivo(cuatro.id, { monto: '6.00' }),
+      ]);
+      expect(efectivos.map((r) => r.status).sort()).toEqual([201, 409]);
+      const suma = await prisma.pago.aggregate({
+        where: { pedidoId: cuatro.id, estado: { not: 'RECHAZADO' } },
+        _sum: { monto: true },
+      });
+      expect(suma._sum.monto?.toFixed(2)).toBe('6.00');
     });
   });
 
@@ -607,7 +658,7 @@ describe('pagos (integración)', () => {
       const pagoId = subido.pagosRegistrados[0]?.id ?? '';
 
       const bandeja = await request(app)
-        .get('/api/v1/admin/pagos?estado=PENDIENTE_REVISION&tipo=ANTICIPO&porPagina=100')
+        .get('/api/v1/admin/pagos?estado=PENDIENTE_REVISION&tipo=ABONO&porPagina=100')
         .set(auth(tokens.admin));
       expect(bandeja.status).toBe(200);
       const fila = (bandeja.body as { datos: (Pago & Record<string, unknown>)[] }).datos.find(
@@ -698,8 +749,10 @@ describe('pagos (integración)', () => {
         await request(app).get('/api/v1/pedidos?porPagina=100').set(auth(tokens.cliente))
       ).body as { datos: Pedido[] };
       expect(deCliente.datos.find((p) => p.id === pedido.id)?.pagos.anticipoConfirmado).toBe(true);
-      const nuevoAnticipo = await subir(pedido.id, 'VERIF002', await imagenNueva());
-      expect(error(nuevoAnticipo).mensaje).toBe(MENSAJE_ANTICIPO_CONFIRMADO);
+      // Con el mínimo confirmado el cliente puede abonar el resto (sin monto: todo lo que falta).
+      const resto = await subir(pedido.id, 'VERIF002', await imagenNueva());
+      expect(resto.status).toBe(201);
+      expect((resto.body as VistaPago).pagosRegistrados.at(-1)?.monto).toBe('5.50');
 
       const admin = await request(app)
         .get(`/api/v1/admin/pedidos/${pedido.id}/pago`)
@@ -708,7 +761,70 @@ describe('pagos (integración)', () => {
       expect((admin.body as VistaPago).pagosRegistrados.map((p) => p.estado)).toEqual([
         'RECHAZADO',
         'CONFIRMADO',
+        'PENDIENTE_REVISION',
       ]);
+    });
+
+    it('abono parcial: no entra en la agenda hasta sumar el mínimo; un rechazo lo recalcula todo', async () => {
+      const pedido = await pedidoNuevo('20.00');
+      const ver = async () => (await verPago(pedido.id)).body as VistaPago;
+      const idDe = (vista: VistaPago) => vista.pagosRegistrados.at(-1)?.id ?? '';
+      const confirmar = (id: string) =>
+        request(app).patch(`/api/v1/admin/pagos/${id}/confirmar`).set(auth(tokens.admin));
+      const rechazar = (id: string) =>
+        request(app)
+          .patch(`/api/v1/admin/pagos/${id}/rechazar`)
+          .set(auth(tokens.admin))
+          .send({ motivo: 'No aparece en el banco.' });
+
+      // Parcial de 4.00 confirmado: el mínimo es 10.00 → sigue tentativo.
+      const parcial = (
+        await subir(pedido.id, 'PARC0001', await imagenNueva(), tokens.cliente, hoy, '4.00')
+      ).body as VistaPago;
+      expect((await confirmar(idDe(parcial))).status).toBe(200);
+      expect(await ver()).toMatchObject({
+        ocupaAgenda: false,
+        anticipoConfirmado: false,
+        totalPagado: '4.00',
+        faltaParaMinimo: '6.00',
+        saldoPendiente: '16.00',
+        maximoPermitido: '16.00',
+      });
+
+      // Otro de 7.00 en revisión: reduce el máximo, no el saldo; al RECHAZARLO se recalcula.
+      const segundo = (
+        await subir(pedido.id, 'PARC0002', await imagenNueva(), tokens.cliente, hoy, '7.00')
+      ).body as VistaPago;
+      expect(segundo).toMatchObject({ maximoPermitido: '9.00', totalEnRevision: '7.00' });
+      expect((await rechazar(idDe(segundo))).status).toBe(200);
+      expect(await ver()).toMatchObject({
+        ocupaAgenda: false,
+        totalEnRevision: '0.00',
+        saldoPendiente: '16.00',
+        maximoPermitido: '16.00',
+        estadoAnticipo: 'PENDIENTE',
+      });
+
+      // Más del mínimo: 12.00 confirmado (4 + 12 = 16 ≥ 10) → entra en la agenda; saldo 4.00.
+      const grande = (
+        await subir(pedido.id, 'PARC0003', await imagenNueva(), tokens.cliente, hoy, '12.00')
+      ).body as VistaPago;
+      const confirmado = await confirmar(idDe(grande));
+      expect(confirmado.status).toBe(200);
+      expect(confirmado.body).toHaveProperty('avisoAgenda');
+      expect(await ver()).toMatchObject({
+        ocupaAgenda: true,
+        anticipoConfirmado: true,
+        totalPagado: '16.00',
+        saldoPendiente: '4.00',
+        maximoPermitido: '4.00',
+      });
+      await expect(
+        prisma.pedido.findUnique({
+          where: { id: pedido.id },
+          select: { anticipoConfirmadoEn: true },
+        }),
+      ).resolves.not.toMatchObject({ anticipoConfirmadoEn: null });
     });
 
     it('dos confirmaciones SIMULTÁNEAS: una gana y la otra recibe 409', async () => {
@@ -739,22 +855,22 @@ describe('pagos (integración)', () => {
   });
 
   describe('efectivo y transferencia registrados por la administradora', () => {
-    it('monto exacto o 400; confirmado directo; sin repetir', async () => {
+    it('abonos en efectivo y transferencia: parcial, tope, más del mínimo y total; confirmados directo', async () => {
       const pedido = await pedidoNuevo('10.31');
-      const mal = await efectivo(pedido.id, { tipo: 'ANTICIPO', monto: '5.15' });
-      expect(mal.status).toBe(400);
-      expect(error(mal).detalles?.[0]).toMatchObject({
-        campo: 'monto',
-        mensaje: 'El monto debe ser exactamente $ 5.16 (el anticipo pendiente del pedido).',
-      });
-      const ok = await efectivo(pedido.id, {
-        tipo: 'ANTICIPO',
-        monto: 5.16,
+      // Parcial (menos del mínimo de 5.16): se registra, pero el pedido no entra en la agenda.
+      const parcial = await efectivo(pedido.id, {
+        monto: '2.00',
         comentario: 'Recibido en el local',
       });
-      expect(ok.status).toBe(201);
-      expect(ok.body).toMatchObject({ estadoAnticipo: 'CONFIRMADO', ocupaAgenda: true });
-      expect((ok.body as VistaPago).pagosRegistrados[0]).toMatchObject({
+      expect(parcial.status).toBe(201);
+      expect(parcial.body).toMatchObject({
+        anticipoConfirmado: false,
+        ocupaAgenda: false,
+        totalPagado: '2.00',
+        saldoPendiente: '8.31',
+      });
+      expect((parcial.body as VistaPago).pagosRegistrados[0]).toMatchObject({
+        tipo: 'ABONO',
         metodo: 'EFECTIVO',
         estado: 'CONFIRMADO',
         referencia: null,
@@ -762,21 +878,32 @@ describe('pagos (integración)', () => {
         comentario: 'Recibido en el local',
         registradoPor: { id: ids.admin },
       });
-      expect((await efectivo(pedido.id, { tipo: 'ANTICIPO', monto: '5.16' })).status).toBe(409);
-      expect(
-        error(await efectivo(pedido.id, { tipo: 'SALDO', monto: '5.16' })).detalles?.[0]?.mensaje,
-      ).toBe('El monto debe ser exactamente $ 5.15 (el saldo pendiente del pedido).');
-      // Transferencia de la admin con una referencia ya usada → 409; con una nueva → 201.
+      // Más de lo que falta → 400 con el máximo.
+      const mal = await efectivo(pedido.id, { monto: '8.32' });
+      expect(mal.status).toBe(400);
+      expect(error(mal).detalles?.[0]).toMatchObject({
+        campo: 'monto',
+        mensaje: mensajeTopeAbono('8.31'),
+      });
+      // Más del mínimo: 5.00 (2 + 5 = 7 ≥ 5.16) → entra en la agenda.
+      const ok = await efectivo(pedido.id, { tipo: 'ANTICIPO', monto: 5 });
+      expect(ok.status).toBe(201);
+      expect(ok.body).toMatchObject({
+        anticipoConfirmado: true,
+        ocupaAgenda: true,
+        saldoPendiente: '3.31',
+      });
+      // Transferencia de la admin con una referencia ya usada → 409; con una nueva → 201 (total).
       await subir((await pedidoNuevo('4.00')).id, 'YAUSADA01', await imagenNueva());
       const transferencia = (referencia: string) =>
         request(app)
           .post(`/api/v1/admin/pedidos/${pedido.id}/pagos/transferencia`)
           .set(auth(tokens.admin))
-          .send({ tipo: 'SALDO', monto: '5.15', fechaPago: hoy, referencia });
+          .send({ monto: '3.31', fechaPago: hoy, referencia });
       expect(error(await transferencia('ya-usada-01')).mensaje).toBe(MENSAJE_REFERENCIA_DUPLICADA);
       expect((await transferencia('SALDO0001')).status).toBe(201);
-      const saldoOtraVez = await efectivo(pedido.id, { tipo: 'SALDO', monto: '5.15' });
-      expect(error(saldoOtraVez).mensaje).toBe(MENSAJE_SALDO_REGISTRADO);
+      const otraVez = await efectivo(pedido.id, { monto: '0.01' });
+      expect(error(otraVez).mensaje).toBe(MENSAJE_PEDIDO_PAGADO);
       // Todo pagado: el cliente ya no ve los datos de la cuenta.
       const vista = (await verPago(pedido.id)).body as VistaPago;
       expect(vista).toMatchObject({
@@ -814,7 +941,7 @@ describe('pagos (integración)', () => {
   });
 
   describe('pago final al entregar (misma transacción)', () => {
-    it('ENTREGADO con pagoSaldo crea el pago del saldo CONFIRMADO por el monto exacto', async () => {
+    it('ENTREGADO con pagoSaldo crea el último abono CONFIRMADO por todo lo que falta', async () => {
       const pedido = await pedidoNuevo('19.88');
       await efectivo(pedido.id, { tipo: 'ANTICIPO', monto: '9.94' });
       await hastaListo(pedido.id);
@@ -830,8 +957,9 @@ describe('pagos (integración)', () => {
         pagos: { saldoPagado: true, totalPagado: '19.88' },
       });
       const pago = await prisma.pago.findFirstOrThrow({
-        where: { pedidoId: pedido.id, tipo: 'SALDO' },
+        where: { pedidoId: pedido.id, metodo: 'TRANSFERENCIA' },
       });
+      expect(pago.tipo).toBe('ABONO');
       expect(pago).toMatchObject({
         estado: 'CONFIRMADO',
         metodo: 'TRANSFERENCIA',
@@ -921,11 +1049,11 @@ describe('pagos (integración)', () => {
       const entregado = await cambiarEstado(pedido.id, { estado: 'ENTREGADO' });
       expect(entregado.status).toBe(200);
       expect((entregado.body as Pedido).avisoPagos).toEqual([
-        'El anticipo de $ 4.50 no está confirmado.',
-        'El saldo de $ 4.50 queda pendiente: regístralo cuando lo recibas.',
+        'No se alcanzó el mínimo de $ 4.50: hay $ 0.00 confirmados.',
+        'Queda un saldo pendiente de $ 9.00: regístralo cuando lo recibas.',
       ]);
-      // El saldo se puede registrar después, en efectivo.
-      expect((await efectivo(pedido.id, { tipo: 'SALDO', monto: '4.50' })).status).toBe(201);
+      // El saldo se puede registrar después, en efectivo (también por partes).
+      expect((await efectivo(pedido.id, { monto: '4.50' })).status).toBe(201);
     });
   });
 
