@@ -11,10 +11,20 @@ export const ESTADOS_PEDIDO_FUERA_DE_AGENDA = ['ENTREGADO', 'CANCELADO'] as cons
 /** Estados activos de un pedido (pueden ocupar la agenda). */
 export const ESTADOS_PEDIDO_ACTIVOS = ['PENDIENTE', 'EN_PROCESO', 'LISTO'] as const;
 /** Solicitudes que todavía pueden convertirse en trabajo: se muestran como tentativas (RF-19). */
-export const ESTADOS_SOLICITUD_TENTATIVA = ['PENDIENTE', 'ENVIADA'] as const;
+export const ESTADOS_SOLICITUD_TENTATIVA = ['PENDIENTE', 'ENVIADA', 'ACEPTADA'] as const;
 
 export const MOTIVO_PENDIENTE_ANTICIPO = 'Pendiente de anticipo';
 export const MOTIVO_SOLICITUD_PENDIENTE = 'Solicitud pendiente';
+export const MOTIVO_ACEPTADA_SIN_PEDIDO = 'Aceptada, falta crear el pedido';
+
+/**
+ * Código estable del motivo para que el panel distinga los tentativos sin comparar textos:
+ * - PENDIENTE_ANTICIPO: pedido activo sin el anticipo confirmado (RN-06 propuesta).
+ * - SOLICITUD_PENDIENTE: solicitud PENDIENTE o ENVIADA (RF-19).
+ * - ACEPTADA_SIN_PEDIDO: solicitud ACEPTADA (su cotización se aceptó) que aún no se ha
+ *   convertido en pedido. En cuanto tiene pedido deja de salir: solo sale el pedido.
+ */
+export type CodigoTentativo = 'PENDIENTE_ANTICIPO' | 'SOLICITUD_PENDIENTE' | 'ACEPTADA_SIN_PEDIDO';
 
 /**
  * - CONFIRMADO: ocupa la agenda principal (RN-03; con RN-06, solo con el anticipo confirmado).
@@ -36,6 +46,8 @@ export interface EventoAgenda {
   readonly origen: OrigenEvento;
   /** Por qué es tentativo; `null` si no lo es. */
   readonly motivoTentativo: string | null;
+  /** Código del motivo (ver `CodigoTentativo`); `null` si no es tentativo. */
+  readonly codigoTentativo: CodigoTentativo | null;
   readonly pedidoId: string | null;
   readonly solicitudId: string | null;
   readonly cotizacionId: string | null;
@@ -147,6 +159,7 @@ export function eventoDePedido(
     tipo,
     origen: 'PEDIDO',
     motivoTentativo: tipo === 'TENTATIVO' ? MOTIVO_PENDIENTE_ANTICIPO : null,
+    codigoTentativo: tipo === 'TENTATIVO' ? 'PENDIENTE_ANTICIPO' : null,
     pedidoId: pedido.id,
     solicitudId: pedido.solicitudId,
     cotizacionId: pedido.cotizacionId,
@@ -160,15 +173,17 @@ export function eventoDePedido(
   };
 }
 
-/** Evento TENTATIVO de una solicitud pendiente o enviada (un solo día, su fecha deseada). */
+/** Evento TENTATIVO de una solicitud pendiente, enviada o aceptada sin pedido (un solo día, su fecha deseada). */
 export function eventoDeSolicitud(solicitud: SolicitudAgenda): EventoAgenda | null {
   if (!(ESTADOS_SOLICITUD_TENTATIVA as readonly string[]).includes(solicitud.estado)) {
     return null;
   }
+  const aceptada = solicitud.estado === 'ACEPTADA';
   return {
     tipo: 'TENTATIVO',
     origen: 'SOLICITUD',
-    motivoTentativo: MOTIVO_SOLICITUD_PENDIENTE,
+    motivoTentativo: aceptada ? MOTIVO_ACEPTADA_SIN_PEDIDO : MOTIVO_SOLICITUD_PENDIENTE,
+    codigoTentativo: aceptada ? 'ACEPTADA_SIN_PEDIDO' : 'SOLICITUD_PENDIENTE',
     pedidoId: null,
     solicitudId: solicitud.id,
     cotizacionId: solicitud.cotizacionId,
@@ -204,9 +219,19 @@ export function construirAgenda(
   opciones: OpcionesClasificacion,
   incluirEntregados = false,
 ): EventoAgenda[] {
+  // Sin duplicar (RN-03): una solicitud que ya tiene pedido (directo o por su cotización) no
+  // sale como solicitud; solo sale el pedido. El repositorio ya las excluye; esto lo garantiza
+  // también cuando el pedido viene en la misma lista.
+  const solicitudesConPedido = new Set(pedidos.map((p) => p.solicitudId).filter(Boolean));
+  const cotizacionesConPedido = new Set(pedidos.map((p) => p.cotizacionId).filter(Boolean));
+  const sinPedido = solicitudes.filter(
+    (s) =>
+      !solicitudesConPedido.has(s.id) &&
+      (s.cotizacionId === null || !cotizacionesConPedido.has(s.cotizacionId)),
+  );
   const eventos = [
     ...pedidos.map((p) => eventoDePedido(p, opciones, incluirEntregados)),
-    ...solicitudes.map(eventoDeSolicitud),
+    ...sinPedido.map(eventoDeSolicitud),
   ].filter(
     (e): e is EventoAgenda =>
       e !== null && seSolapan(rango, { inicio: e.fechaInicio, fin: e.fechaFin }),

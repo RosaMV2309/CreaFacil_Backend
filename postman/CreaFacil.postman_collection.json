@@ -10010,7 +10010,7 @@
                   "    pm.expect(e).to.include({ tipo: 'TENTATIVO', origen: 'PEDIDO', motivoTentativo: 'Pendiente de anticipo', estado: 'PENDIENTE' });",
                   "    pm.expect(e.fechaInicio).to.eql(pm.collectionVariables.get('inicioAgendaA'));",
                   "    pm.expect(e.fechaFin).to.eql(pm.collectionVariables.get('entregaAgendaA'));",
-                  "    pm.expect(e).to.have.all.keys('tipo', 'origen', 'motivoTentativo', 'pedidoId', 'solicitudId', 'cotizacionId', 'servicio', 'cliente', 'estado', 'fechaInicio', 'fechaFin', 'duracionEstimadaDias', 'anticipoConfirmado');",
+                  "    pm.expect(e).to.have.all.keys('tipo', 'origen', 'motivoTentativo', 'codigoTentativo', 'pedidoId', 'solicitudId', 'cotizacionId', 'servicio', 'cliente', 'estado', 'fechaInicio', 'fechaFin', 'duracionEstimadaDias', 'anticipoConfirmado');",
                   "    pm.expect(e.cliente).to.have.all.keys('id', 'nombre');",
                   "});"
                 ]
@@ -10582,6 +10582,366 @@
                   "    pm.expect(buscar('idPedidoAgendaA')).to.include({ tipo: 'CONFIRMADO', motivoTentativo: null, anticipoConfirmado: true });",
                   "    pm.expect(buscar('idPedidoAgendaB')).to.include({ tipo: 'TENTATIVO', motivoTentativo: 'Pendiente de anticipo' });",
                   "    pm.expect(a.exigeAnticipo).to.be.a('boolean');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda?desde={{agendaDesde}}&hasta={{agendaHasta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda"],
+              "query": [
+                {
+                  "key": "desde",
+                  "value": "{{agendaDesde}}"
+                },
+                {
+                  "key": "hasta",
+                  "value": "{{agendaHasta}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Preparar: solicitud S de la agenda (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Día de la solicitud S: dentro del rango de la agenda y lejos de A y B.",
+                  "const hoy = new Date(Date.now() - 5 * 3600000);",
+                  "pm.collectionVariables.set('fechaAgendaS', new Date(hoy.getTime() + 610 * 86400000).toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idSolicitudAgendaS', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["solicitudes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"descripcion\": \"Mural S para la prueba de la agenda (aceptada sin pedido)\",\n  \"fechaDeseada\": \"{{fechaAgendaS}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preparar: responder S con precio (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.collectionVariables.set('idCotizacionAgendaS', pm.response.json().cotizacion.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/solicitudes/{{idSolicitudAgendaS}}/responder",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "solicitudes", "{{idSolicitudAgendaS}}", "responder"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": \"40.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preparar: aceptar la cotización de S (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacionAgendaS}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacionAgendaS}}", "aceptar"]
+            }
+          }
+        },
+        {
+          "name": "Panel: agenda con S «Aceptada, falta crear el pedido» (200, RF-19, RN-03)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const id = pm.collectionVariables.get('idSolicitudAgendaS');",
+                  "const deS = pm.response.json().eventos.filter(function (x) { return x.solicitudId === id; });",
+                  "pm.test('S sale una vez como tentativa aceptada sin pedido', function () {",
+                  "    pm.expect(deS).to.have.lengthOf(1);",
+                  "    pm.expect(deS[0]).to.include({ tipo: 'TENTATIVO', origen: 'SOLICITUD', estado: 'ACEPTADA', motivoTentativo: 'Aceptada, falta crear el pedido', codigoTentativo: 'ACEPTADA_SIN_PEDIDO', pedidoId: null });",
+                  "    pm.expect(deS[0].cotizacionId).to.eql(pm.collectionVariables.get('idCotizacionAgendaS'));",
+                  "    pm.expect(deS[0].fechaInicio).to.eql(pm.collectionVariables.get('fechaAgendaS'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda?desde={{agendaDesde}}&hasta={{agendaHasta}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda"],
+              "query": [
+                {
+                  "key": "desde",
+                  "value": "{{agendaDesde}}"
+                },
+                {
+                  "key": "hasta",
+                  "value": "{{agendaHasta}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Panel: comprobar el día de S, tentativo aceptado (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const id = pm.collectionVariables.get('idSolicitudAgendaS');",
+                  "const t = pm.response.json().tentativos.filter(function (x) { return x.solicitudId === id; });",
+                  "pm.test('S aparece entre los tentativos con su motivo', function () {",
+                  "    pm.expect(t).to.have.lengthOf(1);",
+                  "    pm.expect(t[0]).to.include({ origen: 'SOLICITUD', codigoTentativo: 'ACEPTADA_SIN_PEDIDO' });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/agenda/comprobar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "agenda", "comprobar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaInicio\": \"{{fechaAgendaS}}\",\n  \"fechaEntregaPrevista\": \"{{fechaAgendaS}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: convertir S en pedido (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idPedidoAgendaS', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionAgendaS}}\",\n  \"fechaInicio\": \"{{fechaAgendaS}}\",\n  \"fechaEntregaPrevista\": \"{{fechaAgendaS}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Panel: agenda sin duplicar, solo el pedido de S (200, RN-03)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const a = pm.response.json();",
+                  "const id = pm.collectionVariables.get('idSolicitudAgendaS');",
+                  "const deS = a.eventos.filter(function (x) { return x.solicitudId === id; });",
+                  "pm.test('S ya no sale como solicitud: solo su pedido', function () {",
+                  "    pm.expect(deS).to.have.lengthOf(1);",
+                  "    pm.expect(deS[0]).to.include({ origen: 'PEDIDO', pedidoId: pm.collectionVariables.get('idPedidoAgendaS') });",
+                  "});",
+                  "pm.test('el resumen cuenta cada evento una vez', function () {",
+                  "    pm.expect(a.resumen.confirmados + a.resumen.tentativos + a.resumen.entregados).to.eql(a.eventos.length);",
                   "});"
                 ]
               }
