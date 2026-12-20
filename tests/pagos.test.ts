@@ -390,7 +390,7 @@ function preparar(
     } as PedidoParaPago,
     pago: pagoBase as PagoConPedido | null,
     duplicados: [] as { referencia: boolean; hash: boolean }[],
-    registrar: 'ok' as 'ok' | 'carrera' | 'falla',
+    registrar: 'ok' as 'ok' | 'carrera' | 'excede' | 'falla',
     confirmar: true,
     rechazar: true,
     registrados: [] as NuevoPago[],
@@ -406,7 +406,13 @@ function preparar(
       if (estado.registrar === 'falla') {
         return Promise.reject(new Error('BD caída'));
       }
-      return Promise.resolve(estado.registrar === 'carrera' ? null : PAGO);
+      if (estado.registrar === 'carrera') {
+        return Promise.resolve({ ok: false as const, motivo: 'duplicado' as const });
+      }
+      if (estado.registrar === 'excede') {
+        return Promise.resolve({ ok: false as const, motivo: 'excede' as const });
+      }
+      return Promise.resolve({ ok: true as const, id: PAGO });
     },
     obtenerPago: () => Promise.resolve(estado.pago),
     confirmar: () => Promise.resolve(estado.confirmar),

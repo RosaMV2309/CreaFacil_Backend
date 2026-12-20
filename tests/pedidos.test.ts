@@ -843,6 +843,11 @@ describe('pedidos y pagos (v1.1)', () => {
       anticipoConfirmado: true,
       saldoPagado: true,
       totalPagado: '10.00',
+      minimo: '5.00',
+      totalEnRevision: '0.00',
+      saldoPendiente: '0.00',
+      maximoPermitido: '0.00',
+      faltaParaMinimo: '0.00',
     };
     expect(avisosPagosAlEntregar(pagos)).toEqual([]);
   });

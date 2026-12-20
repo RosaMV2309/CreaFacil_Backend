@@ -12,7 +12,8 @@ import { aCentesimas } from '../../shared/utils/precio.js';
 export const PORCENTAJE_ANTICIPO_POR_DEFECTO = 50;
 export const BANCO_POR_DEFECTO = 'Banco Pichincha';
 
-export const TIPOS_PAGO = ['ANTICIPO', 'SALDO'] as const;
+/** ABONO desde la 4.8a; ANTICIPO y SALDO solo en pagos anteriores (cuentan como abonos). */
+export const TIPOS_PAGO = ['ANTICIPO', 'SALDO', 'ABONO'] as const;
 export type TipoPago = (typeof TIPOS_PAGO)[number];
 export const METODOS_PAGO = ['TRANSFERENCIA', 'EFECTIVO'] as const;
 export type MetodoPago = (typeof METODOS_PAGO)[number];
@@ -27,6 +28,13 @@ export const MENSAJE_COMPROBANTE_DUPLICADO =
   'Este comprobante ya se subió antes. Si hiciste otra transferencia, sube el comprobante de esa transferencia.';
 export const MENSAJE_SALDO_REGISTRADO = 'El saldo de este pedido ya está registrado.';
 export const MENSAJE_SIN_SALDO = 'Este pedido no tiene saldo pendiente.';
+export const MENSAJE_PEDIDO_PAGADO = 'Este pedido ya está pagado: no queda nada por abonar.';
+export const MENSAJE_ABONOS_EN_REVISION =
+  'Los abonos en revisión ya cubren todo lo que falta. Espera la verificación de la encargada.';
+
+/** 400 si un abono supera lo que falta (contando los abonos en revisión). */
+export const mensajeTopeAbono = (maximo: string): string =>
+  `El abono no puede superar ${dinero(maximo)}: es lo que falta por pagar, contando los abonos en revisión.`;
 
 /** Formato de los importes en los mensajes: «$ 12.50». */
 export const dinero = (importe: string): string => `$ ${importe}`;
@@ -126,35 +134,64 @@ export interface PagoParaResumen {
 
 export interface ResumenPagos {
   readonly porcentajeAnticipo: number;
+  /** Mínimo para asegurar el pedido (porcentaje fijado al crearlo). Igual que `minimo`. */
   readonly anticipo: string;
+  /** precio − mínimo: lo que quedaría tras abonar justo el mínimo. */
   readonly saldo: string;
   readonly estadoAnticipo: EstadoAnticipo;
   readonly estadoSaldo: EstadoSaldo;
+  /** true si los abonos CONFIRMADOS alcanzan el mínimo (o no hay mínimo). */
   readonly anticipoConfirmado: boolean;
+  /** true si los abonos CONFIRMADOS cubren el precio (o no hay saldo). */
   readonly saldoPagado: boolean;
-  /** Suma de los pagos CONFIRMADOS. */
+  /** Suma de los abonos CONFIRMADOS. */
   readonly totalPagado: string;
+  // --- Abonos (4.8a) ---
+  /** Mínimo para asegurar el pedido y que entre en la agenda (RN-06 ajustada). */
+  readonly minimo: string;
+  /** Suma de los abonos PENDIENTES DE REVISIÓN. */
+  readonly totalEnRevision: string;
+  /** precio − confirmados: lo que el cliente aún debe. */
+  readonly saldoPendiente: string;
+  /** precio − confirmados − en revisión: el mayor abono que se admite ahora (≥ 0). */
+  readonly maximoPermitido: string;
+  /** Lo que falta CONFIRMAR para llegar al mínimo (≥ 0). */
+  readonly faltaParaMinimo: string;
 }
 
-/** Resumen de pagos de un pedido. Función pura. */
+const maximo0 = (centesimas: bigint): bigint => (centesimas > 0n ? centesimas : 0n);
+
+/**
+ * Resumen de los ABONOS de un pedido (4.8a). Cuentan TODOS los pagos no rechazados, sean del tipo
+ * que sean (los ANTICIPO y SALDO anteriores también son abonos). Función pura.
+ *
+ * - Mínimo alcanzado (RN-06 ajustada): confirmados ≥ mínimo.
+ * - Pagado: confirmados ≥ precio.
+ */
 export function resumirPagos(
   montos: MontosPedido,
   pagos: readonly PagoParaResumen[],
 ): ResumenPagos {
-  const vigente = (tipo: TipoPago) =>
-    pagos.find((pago) => pago.tipo === tipo && pago.estado !== 'RECHAZADO');
-  const anticipo = vigente('ANTICIPO');
-  const saldo = vigente('SALDO');
+  const suma = (estado: EstadoPago) =>
+    pagos.filter((p) => p.estado === estado).reduce((t, p) => t + aCentesimas(p.monto), 0n);
+  const confirmado = suma('CONFIRMADO');
+  const enRevision = suma('PENDIENTE_REVISION');
+  const precio = aCentesimas(montos.precioAcordado);
+  const minimo = aCentesimas(montos.anticipo);
+
   let estadoAnticipo: EstadoAnticipo = 'PENDIENTE';
-  if (aCentesimas(montos.anticipo) === 0n) {
+  if (minimo === 0n) {
     estadoAnticipo = 'NO_APLICA';
-  } else if (anticipo) {
-    estadoAnticipo = anticipo.estado === 'CONFIRMADO' ? 'CONFIRMADO' : 'EN_REVISION';
+  } else if (confirmado >= minimo) {
+    estadoAnticipo = 'CONFIRMADO';
+  } else if (enRevision > 0n) {
+    estadoAnticipo = 'EN_REVISION';
   }
   let estadoSaldo: EstadoSaldo = 'PENDIENTE';
   if (aCentesimas(montos.saldo) === 0n) {
+    // Mínimo del 100 %: no hay «saldo» aparte; lo pendiente se ve en `saldoPendiente`.
     estadoSaldo = 'NO_APLICA';
-  } else if (saldo?.estado === 'CONFIRMADO') {
+  } else if (confirmado >= precio) {
     estadoSaldo = 'PAGADO';
   }
   return {
@@ -165,8 +202,26 @@ export function resumirPagos(
     estadoSaldo,
     anticipoConfirmado: estadoAnticipo === 'CONFIRMADO' || estadoAnticipo === 'NO_APLICA',
     saldoPagado: estadoSaldo === 'PAGADO' || estadoSaldo === 'NO_APLICA',
-    totalPagado: sumar(pagos.filter((p) => p.estado === 'CONFIRMADO').map((p) => p.monto)),
+    totalPagado: aTexto(confirmado),
+    minimo: montos.anticipo,
+    totalEnRevision: aTexto(enRevision),
+    saldoPendiente: aTexto(maximo0(precio - confirmado)),
+    maximoPermitido: aTexto(maximo0(precio - confirmado - enRevision)),
+    faltaParaMinimo: aTexto(maximo0(minimo - confirmado)),
   };
+}
+
+/**
+ * Monto por defecto de un abono del cliente que no indica monto (compatibilidad con la app
+ * anterior): lo que falta para el mínimo sin contar lo que ya está en revisión; si el mínimo ya
+ * está cubierto, todo lo que falta. Función pura.
+ */
+export function abonoPorDefecto(resumen: ResumenPagos): string {
+  const minimoSinCubrir = maximo0(
+    aCentesimas(resumen.faltaParaMinimo) - aCentesimas(resumen.totalEnRevision),
+  );
+  const maximo = aCentesimas(resumen.maximoPermitido);
+  return aTexto(minimoSinCubrir > 0n && minimoSinCubrir < maximo ? minimoSinCubrir : maximo);
 }
 
 /** Antigüedad máxima de la fecha de un pago: un año. */

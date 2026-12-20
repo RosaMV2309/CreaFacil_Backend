@@ -1,5 +1,6 @@
 import type { PrismaClient } from '../../shared/database/prisma.js';
 import { escribirConControl } from '../../shared/database/errores-prisma.js';
+import { bloquearPedido, cabeAbono, recalcularAgenda, sumasAbonos } from './abonos.db.js';
 import type { EstadoPedido } from '../pedidos/pedidos.schemas.js';
 import type { EstadoPago, MetodoPago, TipoCuenta, TipoPago } from './calculo-pagos.js';
 import type { DatosConfiguracionPagos, FiltroPagos } from './pagos.schemas.js';
@@ -8,8 +9,10 @@ import type { DatosConfiguracionPagos, FiltroPagos } from './pagos.schemas.js';
  * Acceso a datos de los pagos (borrador DERCAS v1.1; RNF-07). Sin reglas de negocio.
  *
  * - RN-05: las consultas del cliente filtran SIEMPRE por el `clienteId` del token.
- * - Duplicados: los índices únicos de `referencia_vigente`, `hash_vigente` y
- *   (`pedido_id`, `tipo_vigente`) los bloquean también con peticiones simultáneas (P2002).
+ * - Duplicados: los índices únicos de `referencia_vigente` y `hash_vigente` los bloquean también
+ *   con peticiones simultáneas (P2002).
+ * - Abonos (4.8a): registrar, confirmar y rechazar BLOQUEAN el pedido; el tope (nunca pagar más
+ *   de lo que falta) se comprueba con el pedido bloqueado y después se recalcula la agenda (RN-06).
  * - Confirmar y rechazar son atómicos: `updateMany` con el estado de origen en el WHERE.
  */
 
@@ -98,6 +101,10 @@ export interface NuevoPago {
   readonly fijarAnticipo: { readonly porcentaje: number; readonly monto: string } | null;
 }
 
+export type ResultadoRegistro =
+  | { readonly ok: true; readonly id: string }
+  | { readonly ok: false; readonly motivo: 'duplicado' | 'excede' };
+
 export interface PagosRepository {
   obtenerConfiguracion(): Promise<ConfiguracionPagosGuardada | null>;
   guardarConfiguracion(
@@ -111,8 +118,11 @@ export interface PagosRepository {
     referencia: string | null,
     hash: string | null,
   ): Promise<{ referencia: boolean; hash: boolean }>;
-  /** Crea el pago (id) o `null` si choca con un índice único (duplicado o carrera). */
-  registrar(pago: NuevoPago): Promise<string | null>;
+  /**
+   * Crea el abono con el pedido bloqueado. `excede` si ya no cabe (otro abono simultáneo ocupó
+   * el hueco); `duplicado` si choca con un índice único (referencia o archivo repetidos).
+   */
+  registrar(pago: NuevoPago): Promise<ResultadoRegistro>;
   obtenerPago(id: string): Promise<PagoConPedido | null>;
   /** true si se aplicó; false si el pago ya no estaba PENDIENTE_REVISION. */
   confirmar(id: string, adminId: string, ahora: Date): Promise<boolean>;
@@ -292,7 +302,8 @@ export function crearPagosRepository(prisma: PrismaClient): PagosRepository {
 
     registrar: async ({ fijarAnticipo, revisadoEn, ...pago }) => {
       const resultado = await escribirConControl(() =>
-        prisma.$transaction(async (tx) => {
+        prisma.$transaction(async (tx): Promise<string | null> => {
+          await bloquearPedido(tx, pago.pedidoId);
           if (fijarAnticipo) {
             await tx.pedido.updateMany({
               where: { id: pago.pedidoId, montoAnticipo: null },
@@ -302,28 +313,35 @@ export function crearPagosRepository(prisma: PrismaClient): PagosRepository {
               },
             });
           }
+          // Tope con el pedido BLOQUEADO: un abono simultáneo ya está contado aquí.
+          const sumas = await sumasAbonos(tx, pago.pedidoId);
+          if (!sumas || !cabeAbono(sumas, pago.monto)) {
+            return null;
+          }
           const creado = await tx.pago.create({
             data: {
               ...pago,
               // Registrado ya CONFIRMADO (por la administradora): ella misma lo revisó.
               ...(revisadoEn ? { revisadoPorId: pago.registradoPorId, revisadoEn } : {}),
-              tipoVigente: pago.tipo,
+              tipoVigente: null,
               referenciaVigente: pago.referencia,
               hashVigente: pago.hashComprobante,
             },
             select: { id: true },
           });
-          // RN-06 (propuesta): un anticipo confirmado hace que el pedido ocupe la agenda.
-          if (revisadoEn && pago.tipo === 'ANTICIPO') {
-            await tx.pedido.updateMany({
-              where: { id: pago.pedidoId, anticipoConfirmadoEn: null },
-              data: { anticipoConfirmadoEn: revisadoEn },
-            });
+          // RN-06 (ajustada): con los confirmados en el mínimo, el pedido ocupa la agenda.
+          if (revisadoEn) {
+            await recalcularAgenda(tx, pago.pedidoId, revisadoEn);
           }
           return creado.id;
         }),
       );
-      return resultado.ok ? resultado.valor : null;
+      if (!resultado.ok) {
+        return { ok: false, motivo: 'duplicado' };
+      }
+      return resultado.valor === null
+        ? { ok: false, motivo: 'excede' }
+        : { ok: true, id: resultado.valor };
     },
 
     obtenerPago: async (id) => {
@@ -333,38 +351,45 @@ export function crearPagosRepository(prisma: PrismaClient): PagosRepository {
 
     confirmar: (id, adminId, ahora) =>
       prisma.$transaction(async (tx) => {
+        const pago = await tx.pago.findUnique({ where: { id }, select: { pedidoId: true } });
+        if (!pago) {
+          return false;
+        }
+        await bloquearPedido(tx, pago.pedidoId);
         const { count } = await tx.pago.updateMany({
           where: { id, estado: 'PENDIENTE_REVISION' },
           data: { estado: 'CONFIRMADO', revisadoPorId: adminId, revisadoEn: ahora },
         });
-        // Solo los anticipos llegan a revisión; el pedido de un anticipo confirmado ocupa la agenda.
-        await tx.pedido.updateMany({
-          where: {
-            anticipoConfirmadoEn: null,
-            pagos: { some: { id, tipo: 'ANTICIPO', estado: 'CONFIRMADO' } },
-          },
-          data: { anticipoConfirmadoEn: ahora },
-        });
+        // RN-06 (ajustada): ¿los confirmados alcanzan ya el mínimo?
+        await recalcularAgenda(tx, pago.pedidoId, ahora);
         return count === 1;
       }),
 
-    rechazar: async (id, adminId, motivo, ahora) => {
-      // Al rechazar se liberan la referencia, el archivo y el tipo: el cliente puede volver a
-      // enviar el comprobante correcto. El archivo se conserva como constancia.
-      const { count } = await prisma.pago.updateMany({
-        where: { id, estado: 'PENDIENTE_REVISION' },
-        data: {
-          estado: 'RECHAZADO',
-          motivoRechazo: motivo,
-          revisadoPorId: adminId,
-          revisadoEn: ahora,
-          referenciaVigente: null,
-          hashVigente: null,
-          tipoVigente: null,
-        },
-      });
-      return count === 1;
-    },
+    rechazar: (id, adminId, motivo, ahora) =>
+      prisma.$transaction(async (tx) => {
+        const pago = await tx.pago.findUnique({ where: { id }, select: { pedidoId: true } });
+        if (!pago) {
+          return false;
+        }
+        await bloquearPedido(tx, pago.pedidoId);
+        // Al rechazar se liberan la referencia, el archivo y el tipo: el cliente puede volver a
+        // enviar el comprobante correcto. El archivo se conserva como constancia.
+        const { count } = await tx.pago.updateMany({
+          where: { id, estado: 'PENDIENTE_REVISION' },
+          data: {
+            estado: 'RECHAZADO',
+            motivoRechazo: motivo,
+            revisadoPorId: adminId,
+            revisadoEn: ahora,
+            referenciaVigente: null,
+            hashVigente: null,
+            tipoVigente: null,
+          },
+        });
+        // El saldo y el máximo se calculan al leer; la agenda se recalcula aquí (RN-06).
+        await recalcularAgenda(tx, pago.pedidoId, ahora);
+        return count === 1;
+      }),
 
     listar: async ({ pagina, porPagina, estado, tipo }) => {
       const where = { ...(estado ? { estado } : {}), ...(tipo ? { tipo } : {}) };
