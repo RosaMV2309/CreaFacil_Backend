@@ -11,6 +11,11 @@ import { createHash, createHmac } from 'node:crypto';
 
 import { crearApp } from '../../src/app.js';
 import {
+  bloquearPedido,
+  recalcularAgenda,
+  sumasAbonos,
+} from '../../src/modules/pagos/abonos.db.js';
+import {
   MENSAJE_ABONOS_EN_REVISION,
   MENSAJE_COMPROBANTE_DUPLICADO,
   MENSAJE_PEDIDO_PAGADO,
@@ -1054,6 +1059,43 @@ describe('pagos (integración)', () => {
       ]);
       // El saldo se puede registrar después, en efectivo (también por partes).
       expect((await efectivo(pedido.id, { monto: '4.50' })).status).toBe(201);
+    });
+  });
+
+  describe('abonos en la base de datos (casos límite)', () => {
+    it('pedido inexistente, mínimo sin fijar y agenda marcada de más se recalculan bien', async () => {
+      const inexistente = '3f2a6c1e-8b4d-4e5f-9a7b-1c2d3e4f5a6c';
+      await prisma.$transaction(async (tx) => {
+        await expect(bloquearPedido(tx, inexistente)).resolves.toBe(false);
+        await expect(sumasAbonos(tx, inexistente)).resolves.toBeNull();
+        await expect(recalcularAgenda(tx, inexistente, new Date())).resolves.toBeUndefined();
+      });
+      // Sin mínimo fijado (pedido anterior a los pagos): no se toca la agenda.
+      const sinMinimo = await pedidoNuevo('6.00');
+      await prisma.pedido.update({
+        where: { id: sinMinimo.id },
+        data: { montoAnticipo: null, porcentajeAnticipo: null },
+      });
+      await prisma.$transaction((tx) => recalcularAgenda(tx, sinMinimo.id, new Date()));
+      // Marcado como en agenda sin abonos confirmados (dato antiguo): se desmarca al recalcular.
+      const deMas = await pedidoNuevo('6.00');
+      await prisma.pedido.update({
+        where: { id: deMas.id },
+        data: { anticipoConfirmadoEn: new Date() },
+      });
+      await prisma.$transaction((tx) => recalcularAgenda(tx, deMas.id, new Date()));
+      await expect(
+        prisma.pedido.findUniqueOrThrow({
+          where: { id: deMas.id },
+          select: { anticipoConfirmadoEn: true },
+        }),
+      ).resolves.toEqual({ anticipoConfirmadoEn: null });
+      await expect(
+        prisma.pedido.findUniqueOrThrow({
+          where: { id: sinMinimo.id },
+          select: { anticipoConfirmadoEn: true },
+        }),
+      ).resolves.toEqual({ anticipoConfirmadoEn: null });
     });
   });
 
