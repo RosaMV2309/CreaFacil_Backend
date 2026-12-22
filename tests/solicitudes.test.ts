@@ -559,8 +559,10 @@ describe('leerImagenPrivada', () => {
     expect((await servicio.obtenerDelCliente(ID, ID)).imagenes[0]?.url).toBeNull();
     expect(advertencia).toHaveBeenCalled();
     advertencia.mockRestore();
-    // sharp real rechaza bytes que solo tienen la firma JPEG.
-    const error = await capturar(servicio.crear(ID, datos, [{ contenido: JPEG }]));
+    // sharp real rechaza bytes que solo tienen la firma JPEG. Con el reloj REAL la fecha deseada
+    // debe ser futura respecto a hoy (una fecha fija caducaría y fallaría antes por la fecha).
+    const futura = { ...datos, fechaDeseada: sumarDias(hoyEnZona(new Date()), 30) };
+    const error = await capturar(servicio.crear(ID, futura, [{ contenido: JPEG }]));
     expect(error.detalles?.[0]?.campo).toBe('imagenes.0');
   });
 });
