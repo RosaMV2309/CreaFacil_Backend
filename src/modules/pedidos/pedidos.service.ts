@@ -1,5 +1,6 @@
 import { AppError } from '../../shared/errors/index.js';
 import { calcularPaginacion, type Paginado } from '../../shared/utils/consultas.js';
+import { aCentesimas } from '../../shared/utils/precio.js';
 import type { AvisoAgenda } from '../agenda/agenda.calculo.js';
 import type { ComprobadorAgenda } from '../agenda/agenda.service.js';
 import {
@@ -10,9 +11,10 @@ import {
   calcularAnticipo,
   dinero,
   errorFechaPago,
+  MENSAJE_ABONOS_EN_REVISION,
   MENSAJE_REFERENCIA_DUPLICADA,
   MENSAJE_SALDO_REGISTRADO,
-  MENSAJE_SIN_SALDO,
+  mensajeTopeAbono,
   montosDelPedido,
   PORCENTAJE_ANTICIPO_POR_DEFECTO,
   plazoDelAnticipo,
@@ -402,12 +404,17 @@ export interface DependenciasPedidos {
 export function avisosPagosAlEntregar(pagos: ResumenPagos): string[] {
   const avisos: string[] = [];
   if (!pagos.anticipoConfirmado) {
-    avisos.push(`El anticipo de ${dinero(pagos.anticipo)} no está confirmado.`);
-  }
-  if (!pagos.saldoPagado) {
     avisos.push(
-      `El saldo de ${dinero(pagos.saldo)} queda pendiente: regístralo cuando lo recibas.`,
+      `No se alcanzó el mínimo de ${dinero(pagos.minimo)}: hay ${dinero(pagos.totalPagado)} confirmados.`,
     );
+  }
+  if (aCentesimas(pagos.saldoPendiente) > 0n) {
+    avisos.push(
+      `Queda un saldo pendiente de ${dinero(pagos.saldoPendiente)}: regístralo cuando lo recibas.`,
+    );
+  }
+  if (aCentesimas(pagos.totalEnRevision) > 0n) {
+    avisos.push(`Hay ${dinero(pagos.totalEnRevision)} en abonos por revisar.`);
   }
   return avisos;
 }
@@ -433,7 +440,10 @@ export function crearPedidosService({
     return aDetalleAdminPedido(await obtenerOFallar(id, null), await contexto());
   }
 
-  /** Valida el pago final indicado al entregar y lo prepara con el monto EXACTO del saldo. */
+  /**
+   * Valida el último abono indicado al entregar (4.8a) y lo prepara por TODO lo que falta (sin
+   * contar los abonos en revisión). El tope se vuelve a comprobar con el pedido bloqueado.
+   */
   async function prepararPagoSaldo(
     adminId: string,
     pedido: PedidoGuardado,
@@ -442,11 +452,12 @@ export function crearPedidosService({
   ): Promise<PagoSaldoAlEntregar> {
     const montos = montosDelPedido(pedido, ctx.porcentajeVigente);
     const resumen = resumirPagos(montos, pedido.pagos);
-    if (resumen.estadoSaldo === 'NO_APLICA') {
-      throw AppError.conflicto(MENSAJE_SIN_SALDO);
-    }
-    if (resumen.estadoSaldo === 'PAGADO') {
-      throw AppError.conflicto(MENSAJE_SALDO_REGISTRADO);
+    if (aCentesimas(resumen.maximoPermitido) === 0n) {
+      throw AppError.conflicto(
+        aCentesimas(resumen.saldoPendiente) === 0n
+          ? MENSAJE_SALDO_REGISTRADO
+          : MENSAJE_ABONOS_EN_REVISION,
+      );
     }
     const errorFecha = errorFechaPago(datos.fechaPago, hoyEnZona(ctx.ahora));
     if (errorFecha !== null) {
@@ -461,7 +472,7 @@ export function crearPedidosService({
     }
     return {
       metodo: datos.metodo,
-      monto: montos.saldo,
+      monto: resumen.maximoPermitido,
       fechaPago: aDate(datos.fechaPago),
       referencia,
       registradoPorId: adminId,
@@ -550,11 +561,16 @@ export function crearPedidosService({
         throw AppError.conflicto(mensajeTransicionPedido(actual.estado, estado));
       }
       if (resultado === 'pago-duplicado') {
-        // Carrera: otra petición registró el saldo o usó la referencia. No se aplicó nada.
+        // Carrera: otra petición usó la referencia. No se aplicó nada.
+        throw AppError.conflicto(MENSAJE_REFERENCIA_DUPLICADA);
+      }
+      if (resultado === 'pago-excede') {
+        // Carrera: otro abono simultáneo ocupó lo que faltaba. No se aplicó nada (ni el estado).
+        const resumen = resumenPagosPedido(actual, ctx);
         throw AppError.conflicto(
-          resumenPagosPedido(actual, ctx).saldoPagado
+          aCentesimas(resumen.saldoPendiente) === 0n
             ? MENSAJE_SALDO_REGISTRADO
-            : MENSAJE_REFERENCIA_DUPLICADA,
+            : mensajeTopeAbono(resumen.maximoPermitido),
         );
       }
       const detalle = aDetalleAdminPedido(actual, ctx);

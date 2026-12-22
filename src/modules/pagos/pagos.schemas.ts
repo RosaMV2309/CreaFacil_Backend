@@ -20,9 +20,10 @@ import {
 } from './calculo-pagos.js';
 
 /**
- * Validación de entrada de los pagos (borrador DERCAS v1.1; RNF-04). Los montos NUNCA los envía el
- * cliente: los fija el servidor. La administradora sí envía el monto del efectivo, que debe
- * coincidir EXACTAMENTE con el pendiente (lo comprueba el servicio).
+ * Validación de entrada de los pagos (borrador DERCAS v1.1; RNF-04). Abonos (4.8a): el cliente y la
+ * administradora indican el monto de cada abono (> 0, dos decimales); el servicio comprueba con el
+ * pedido bloqueado que no supere lo que falta. Si el cliente no lo indica, el servidor propone el
+ * que falta para el mínimo (compatibilidad con la app anterior).
  */
 
 export const POLITICA_MAX = 2000;
@@ -145,20 +146,22 @@ export const esquemasSubirComprobante = {
         {
           referencia: z.preprocess(vacioANoEnviado, esquemaReferencia),
           fechaPago: z.preprocess(vacioANoEnviado, esquemaFechaPago),
+          monto: z.preprocess(vacioANoEnviado, crearEsquemaPrecio('El monto').optional()),
         },
-        'referencia, fechaPago y comprobante (imagen)',
+        'referencia, fechaPago, monto y comprobante (imagen)',
       ),
     ),
   ),
 };
 export type DatosSubirComprobante = z.output<typeof esquemasSubirComprobante.body>;
 
-const tipoPago = z.enum(TIPOS_PAGO, {
-  error: (issue) =>
-    issue.input === undefined
-      ? 'El tipo de pago es obligatorio (ANTICIPO o SALDO)'
-      : 'El tipo de pago debe ser ANTICIPO o SALDO',
-});
+/**
+ * Tipo del pago que registra la administradora. Desde la 4.8a es OPCIONAL y solo se acepta por
+ * compatibilidad con el panel anterior: todo pago nuevo se guarda como ABONO.
+ */
+const tipoPago = z
+  .enum(TIPOS_PAGO, { error: 'El tipo de pago debe ser ANTICIPO, SALDO o ABONO' })
+  .optional();
 
 /** POST /admin/pedidos/:id/pagos/efectivo: efectivo recibido (sin comprobante). */
 export const esquemasPagoEfectivo = {
@@ -233,7 +236,7 @@ export const esquemasListar = {
         error: 'El estado debe ser PENDIENTE_REVISION, CONFIRMADO o RECHAZADO',
       })
       .optional(),
-    tipo: z.enum(TIPOS_PAGO, { error: 'El tipo debe ser ANTICIPO o SALDO' }).optional(),
+    tipo: z.enum(TIPOS_PAGO, { error: 'El tipo debe ser ANTICIPO, SALDO o ABONO' }).optional(),
   }),
 };
 export type FiltroPagos = z.output<typeof esquemasListar.query>;

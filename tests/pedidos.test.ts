@@ -40,8 +40,9 @@ import {
 } from '../src/modules/pedidos/pedidos.service.js';
 import {
   MENSAJE_REFERENCIA_DUPLICADA,
+  MENSAJE_ABONOS_EN_REVISION,
   MENSAJE_SALDO_REGISTRADO,
-  MENSAJE_SIN_SALDO,
+  mensajeTopeAbono,
 } from '../src/modules/pagos/calculo-pagos.js';
 import { AppError } from '../src/shared/errors/index.js';
 
@@ -292,6 +293,7 @@ function crearRepositorioFalso() {
     carreraEstado: false,
     carreraEditar: false,
     pagoDuplicado: false,
+    pagoExcede: false,
     referenciaEnUso: false,
     parametros: null as ParametrosPago | null,
   };
@@ -370,6 +372,9 @@ function crearRepositorioFalso() {
       }
       if (control.pagoDuplicado) {
         return Promise.resolve('pago-duplicado' as const);
+      }
+      if (control.pagoExcede) {
+        return Promise.resolve('pago-excede' as const);
       }
       pedidos.set(cambio.id, {
         ...pedido,
@@ -714,8 +719,15 @@ describe('pedidos y pagos (v1.1)', () => {
     });
   });
 
-  it('ENTREGADO sin pago final: no bloquea y avisa del anticipo y del saldo pendientes', async () => {
-    const { servicio, id, cambios } = await pedidoListo();
+  it('ENTREGADO con saldo pendiente: no bloquea y avisa del mínimo, del saldo y de lo en revisión', async () => {
+    const { servicio, id, cambios, pedidos } = await pedidoListo();
+    pedidos.set(id, {
+      ...(pedidos.get(id) as PedidoGuardado),
+      pagos: [
+        { tipo: 'ABONO', estado: 'CONFIRMADO', monto: '3.00' },
+        { tipo: 'ABONO', estado: 'PENDIENTE_REVISION', monto: '2.00' },
+      ],
+    });
     const entregado = await servicio.cambiarEstado(ADMIN, id, {
       estado: 'ENTREGADO',
       comentario: null,
@@ -723,13 +735,18 @@ describe('pedidos y pagos (v1.1)', () => {
     expect(entregado.estado).toBe('ENTREGADO');
     expect(cambios.at(-1)?.pagoSaldo).toBeUndefined();
     expect(entregado.avisoPagos).toEqual([
-      'El anticipo de $ 7.50 no está confirmado.',
-      'El saldo de $ 7.50 queda pendiente: regístralo cuando lo recibas.',
+      'No se alcanzó el mínimo de $ 7.50: hay $ 3.00 confirmados.',
+      'Queda un saldo pendiente de $ 12.00: regístralo cuando lo recibas.',
+      'Hay $ 2.00 en abonos por revisar.',
     ]);
   });
 
-  it('ENTREGADO con pago final: monto EXACTO del saldo en la misma operación', async () => {
-    const { servicio, id, cambios } = await pedidoListo('10.31');
+  it('ENTREGADO con el último abono: por TODO lo que falta, en la misma operación', async () => {
+    const { servicio, id, cambios, pedidos } = await pedidoListo('10.31');
+    pedidos.set(id, {
+      ...(pedidos.get(id) as PedidoGuardado),
+      pagos: [{ tipo: 'ABONO', estado: 'CONFIRMADO', monto: '6.00' }],
+    });
     const entregado = await servicio.cambiarEstado(ADMIN, id, {
       estado: 'ENTREGADO',
       comentario: 'Entregado en el local',
@@ -737,15 +754,15 @@ describe('pedidos y pagos (v1.1)', () => {
     });
     expect(cambios.at(-1)?.pagoSaldo).toEqual({
       metodo: 'TRANSFERENCIA',
-      monto: '5.15',
+      monto: '4.31',
       fechaPago: new Date(`${HOY}T00:00:00.000Z`),
       referencia: 'ABC123',
       registradoPorId: ADMIN,
       revisadoEn: AHORA,
       fijarAnticipo: null,
     });
-    expect(entregado.pagos).toMatchObject({ saldo: '5.15', saldoPagado: true });
-    expect(entregado.avisoPagos).toEqual(['El anticipo de $ 5.16 no está confirmado.']);
+    expect(entregado.pagos).toMatchObject({ saldoPendiente: '0.00', saldoPagado: true });
+    expect(entregado.avisoPagos).toEqual([]);
   });
 
   it('pago final: 409 si el saldo ya está pagado, la referencia se usa o hay carrera; 400 con fecha futura', async () => {
@@ -777,19 +794,31 @@ describe('pedidos y pagos (v1.1)', () => {
       estado: 409,
       message: MENSAJE_REFERENCIA_DUPLICADA,
     });
+    control.pagoDuplicado = false;
+    // Carrera: otro abono simultáneo ocupó lo que faltaba → 409 con el máximo (o «saldo pagado»).
+    control.pagoExcede = true;
+    await expect(capturar(servicio.cambiarEstado(ADMIN, id, cuerpo))).resolves.toMatchObject({
+      estado: 409,
+      message: mensajeTopeAbono('15.00'),
+    });
     const guardado = pedidos.get(id) as PedidoGuardado;
     pedidos.set(id, {
       ...guardado,
-      pagos: [{ tipo: 'SALDO', estado: 'CONFIRMADO', monto: '7.50' }],
+      pagos: [{ tipo: 'ABONO', estado: 'CONFIRMADO', monto: '15.00' }],
     });
     await expect(capturar(servicio.cambiarEstado(ADMIN, id, cuerpo))).resolves.toMatchObject({
       estado: 409,
       message: MENSAJE_SALDO_REGISTRADO,
     });
-    pedidos.set(id, { ...guardado, montoAnticipo: '15.00' });
+    control.pagoExcede = false;
+    // Abonos en revisión por todo lo que falta: no hay nada que registrar al entregar.
+    pedidos.set(id, {
+      ...guardado,
+      pagos: [{ tipo: 'ABONO', estado: 'PENDIENTE_REVISION', monto: '15.00' }],
+    });
     await expect(capturar(servicio.cambiarEstado(ADMIN, id, cuerpo))).resolves.toMatchObject({
       estado: 409,
-      message: MENSAJE_SIN_SALDO,
+      message: MENSAJE_ABONOS_EN_REVISION,
     });
   });
 
@@ -806,8 +835,9 @@ describe('pedidos y pagos (v1.1)', () => {
       comentario: null,
       pagoSaldo: { metodo: 'EFECTIVO', fechaPago: HOY },
     });
+    // Sin abonos previos, el último abono es TODO el precio (15.00); el mínimo se fija igual.
     expect(cambios.at(-1)?.pagoSaldo).toMatchObject({
-      monto: '9.00',
+      monto: '15.00',
       fijarAnticipo: { porcentaje: 40, monto: '6.00' },
     });
   });
@@ -843,6 +873,11 @@ describe('pedidos y pagos (v1.1)', () => {
       anticipoConfirmado: true,
       saldoPagado: true,
       totalPagado: '10.00',
+      minimo: '5.00',
+      totalEnRevision: '0.00',
+      saldoPendiente: '0.00',
+      maximoPermitido: '0.00',
+      faltaParaMinimo: '0.00',
     };
     expect(avisosPagosAlEntregar(pagos)).toEqual([]);
   });

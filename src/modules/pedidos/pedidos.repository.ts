@@ -6,6 +6,7 @@ import {
   SELECCION_COTIZACION,
 } from '../cotizaciones/cotizaciones.repository.js';
 import type { EstadoCotizacion } from '../cotizaciones/cotizaciones.schemas.js';
+import { bloquearPedido, cabeAbono, recalcularAgenda, sumasAbonos } from '../pagos/abonos.db.js';
 import type { MetodoPago, PagoParaResumen } from '../pagos/calculo-pagos.js';
 import type { EstadoSolicitud } from '../solicitudes/solicitudes.schemas.js';
 import type { EstadoPedido, FiltroPedidosAdmin, FiltroPedidosCliente } from './pedidos.schemas.js';
@@ -84,7 +85,15 @@ export interface PagoSaldoAlEntregar {
   readonly fijarAnticipo: { readonly porcentaje: number; readonly monto: string } | null;
 }
 
-export type ResultadoCambioEstado = 'aplicado' | 'estado-cambiado' | 'pago-duplicado';
+export type ResultadoCambioEstado =
+  | 'aplicado'
+  | 'estado-cambiado'
+  | 'pago-duplicado'
+  /** El último abono ya no cabe (otro abono simultáneo): no se aplica nada, ni el estado. */
+  | 'pago-excede';
+
+/** Revierte la transacción del cambio de estado cuando el último abono ya no cabe. */
+class AbonoExcede extends Error {}
 
 /** Lo que el servicio necesita saber de la cotización antes de convertirla (RF-12). */
 export interface CotizacionParaConvertir {
@@ -362,54 +371,72 @@ export function crearPedidosRepository(prisma: PrismaClient): PedidosRepository 
     },
 
     cambiarEstado: async ({ id, desde, hacia, usuarioId, comentario, entregadoEn, pagoSaldo }) => {
-      const resultado = await escribirConControl(() =>
-        prisma.$transaction(async (tx) => {
-          const { count } = await tx.pedido.updateMany({
-            where: { id, estado: desde },
-            data: { estado: hacia, ...(entregadoEn ? { entregadoEn } : {}) },
-          });
-          if (count !== 1) {
-            return false;
-          }
-          await tx.historialEstadoPedido.create({
-            data: {
-              pedidoId: id,
-              estadoAnterior: desde,
-              estadoNuevo: hacia,
-              usuarioId,
-              comentario,
-            },
-          });
-          if (pagoSaldo) {
-            const { fijarAnticipo, registradoPorId, ...pago } = pagoSaldo;
-            if (fijarAnticipo) {
-              await tx.pedido.updateMany({
-                where: { id, montoAnticipo: null },
-                data: {
-                  porcentajeAnticipo: fijarAnticipo.porcentaje,
-                  montoAnticipo: fijarAnticipo.monto,
-                },
-              });
+      let resultado;
+      try {
+        resultado = await escribirConControl(() =>
+          prisma.$transaction(async (tx) => {
+            if (pagoSaldo) {
+              // Abonos (4.8a): el pedido se bloquea antes de comprobar el tope del último abono.
+              await bloquearPedido(tx, id);
             }
-            // Los índices únicos (pedido + tipo vigente, referencia vigente) impiden un segundo
-            // saldo o una referencia repetida: P2002 revierte TAMBIÉN el cambio de estado.
-            await tx.pago.create({
+            const { count } = await tx.pedido.updateMany({
+              where: { id, estado: desde },
+              data: { estado: hacia, ...(entregadoEn ? { entregadoEn } : {}) },
+            });
+            if (count !== 1) {
+              return false;
+            }
+            await tx.historialEstadoPedido.create({
               data: {
-                ...pago,
                 pedidoId: id,
-                tipo: 'SALDO',
-                estado: 'CONFIRMADO',
+                estadoAnterior: desde,
+                estadoNuevo: hacia,
+                usuarioId,
                 comentario,
-                registradoPorId,
-                revisadoPorId: registradoPorId,
-                tipoVigente: 'SALDO',
-                referenciaVigente: pago.referencia,
               },
             });
-          }
-          return true;
-        }),
-      );
+            if (pagoSaldo) {
+              const { fijarAnticipo, registradoPorId, ...pago } = pagoSaldo;
+              if (fijarAnticipo) {
+                await tx.pedido.updateMany({
+                  where: { id, montoAnticipo: null },
+                  data: {
+                    porcentajeAnticipo: fijarAnticipo.porcentaje,
+                    montoAnticipo: fijarAnticipo.monto,
+                  },
+                });
+              }
+              // Tope con el pedido bloqueado: si otro abono ocupó lo que faltaba, se revierte TODO.
+              const sumas = await sumasAbonos(tx, id);
+              if (!sumas || !cabeAbono(sumas, pago.monto)) {
+                throw new AbonoExcede();
+              }
+              // El índice único de la referencia vigente impide repetirla: P2002 revierte TAMBIÉN
+              // el cambio de estado.
+              await tx.pago.create({
+                data: {
+                  ...pago,
+                  pedidoId: id,
+                  tipo: 'ABONO',
+                  estado: 'CONFIRMADO',
+                  comentario,
+                  registradoPorId,
+                  revisadoPorId: registradoPorId,
+                  tipoVigente: null,
+                  referenciaVigente: pago.referencia,
+                },
+              });
+              await recalcularAgenda(tx, id, pago.revisadoEn);
+            }
+            return true;
+          }),
+        );
+      } catch (error) {
+        if (error instanceof AbonoExcede) {
+          return 'pago-excede';
+        }
+        throw error;
+      }
       if (!resultado.ok) {
         return 'pago-duplicado';
       }

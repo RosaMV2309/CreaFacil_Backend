@@ -81,10 +81,12 @@ enum TipoCuentaBancaria {
   CORRIENTE
 }
 
-/// Pagos (v1.1): anticipo (por defecto 50 %) y saldo al entregar.
+/// Pagos (v1.1). Desde la 4.8a todo pago nuevo es un ABONO; ANTICIPO y SALDO quedan para los
+/// pagos registrados antes (cuentan igual que un abono).
 enum TipoPago {
   ANTICIPO
   SALDO
+  ABONO
 }
 
 /// Pagos (v1.1): el sistema NO cobra; solo registra transferencias y efectivo recibidos fuera de la app.
@@ -485,7 +487,7 @@ model Pago {
   pedidoId          String     @map("pedido_id") @db.Uuid
   tipo              TipoPago
   metodo            MetodoPago
-  /// Monto exacto que fija el servidor (anticipo o saldo del pedido).
+  /// Monto del abono (> 0; nunca más de lo que falta por pagar, comprobado con el pedido bloqueado).
   monto             Decimal    @db.Decimal(12, 2)
   estado            EstadoPago @default(PENDIENTE_REVISION)
   /// Referencia de la transferencia NORMALIZADA (sin espacios ni guiones, en mayúsculas).
@@ -501,8 +503,8 @@ model Pago {
   revisadoPorId     String?    @map("revisado_por_id") @db.Uuid
   revisadoEn        DateTime?  @map("revisado_en") @db.Timestamptz(3)
   /// Copias que solo tienen valor mientras el pago NO está rechazado. Sus índices únicos impiden
-  /// (también con peticiones simultáneas) repetir una referencia o un archivo, o tener dos
-  /// anticipos o dos saldos vigentes en el mismo pedido. Al rechazar se ponen a NULL.
+  /// (también con peticiones simultáneas) repetir una referencia o un archivo. Al rechazar se
+  /// ponen a NULL. `tipoVigente` solo queda en los pagos anteriores a los abonos (4.8a).
   referenciaVigente String?    @unique @map("referencia_vigente") @db.VarChar(40)
   hashVigente       String?    @unique @map("hash_vigente") @db.VarChar(64)
   tipoVigente       TipoPago?  @map("tipo_vigente")
@@ -513,7 +515,6 @@ model Pago {
   registradoPor Usuario  @relation("PagoRegistradoPor", fields: [registradoPorId], references: [id], onDelete: Restrict)
   revisadoPor   Usuario? @relation("PagoRevisadoPor", fields: [revisadoPorId], references: [id], onDelete: SetNull)
 
-  @@unique([pedidoId, tipoVigente])
   @@index([estado, createdAt])
   @@map("pagos")
 }

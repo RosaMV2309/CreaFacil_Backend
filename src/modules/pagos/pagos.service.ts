@@ -23,15 +23,17 @@ import {
 } from '../servicios/fotos.service.js';
 import { type FirmadorEnlaces, tipoMimeDeReferencia } from '../solicitudes/imagenes-solicitud.js';
 import { hoyEnZona } from '../solicitudes/solicitudes.service.js';
+import { aCentesimas } from '../../shared/utils/precio.js';
 import {
+  abonoPorDefecto,
   BANCO_POR_DEFECTO,
-  dinero,
   errorFechaPago,
   type EstadoPago,
+  MENSAJE_ABONOS_EN_REVISION,
   MENSAJE_COMPROBANTE_DUPLICADO,
+  MENSAJE_PEDIDO_PAGADO,
   MENSAJE_REFERENCIA_DUPLICADA,
-  MENSAJE_SALDO_REGISTRADO,
-  MENSAJE_SIN_SALDO,
+  mensajeTopeAbono,
   type MetodoPago,
   type MontosPedido,
   montosDelPedido,
@@ -53,6 +55,7 @@ import type {
   PagoGuardado,
   PagosRepository,
   PedidoParaPago,
+  ResultadoRegistro,
 } from './pagos.repository.js';
 import {
   type DatosConfiguracionPagos,
@@ -67,15 +70,18 @@ import {
  * Reglas de negocio de los pagos (borrador DERCAS v1.1; RN-02, RN-05, RNF-01, RNF-04).
  *
  * El sistema NO cobra ni mueve dinero: REGISTRA y VERIFICA pagos hechos fuera de la app.
- * - Montos exactos en el servidor (ver `calculo-pagos.ts`). El cliente nunca envía el monto; el
- *   efectivo que registra la administradora debe coincidir EXACTAMENTE con lo pendiente.
- * - Anticipo por transferencia: el CLIENTE dueño sube comprobante + referencia → PENDIENTE_REVISION;
- *   la ADMIN lo confirma o lo rechaza (con motivo). Efectivo: la ADMIN lo registra CONFIRMADO.
+ * - ABONOS (4.8a): montos exactos en el servidor (ver `calculo-pagos.ts`). Cada abono es > 0 y
+ *   nunca supera lo que falta (contando los abonos en revisión); se comprueba con el pedido
+ *   BLOQUEADO al guardar, así que dos abonos simultáneos no superan el precio.
+ * - Abono por transferencia: el CLIENTE dueño sube comprobante + referencia (+ monto opcional) →
+ *   PENDIENTE_REVISION; la ADMIN lo confirma o lo rechaza (con motivo). Efectivo o transferencia
+ *   registrados por la ADMIN quedan CONFIRMADOS.
  * - Duplicados (409): misma referencia normalizada o mismo archivo (SHA-256) entre pagos no
  *   rechazados; también con peticiones simultáneas (índices únicos).
  * - Comprobantes PRIVADOS: solo el cliente dueño y la ADMIN reciben un enlace temporal.
  * - Datos de la cuenta: solo los ve el cliente dueño mientras tenga algo pendiente (RN-05).
- * - RN-06 (propuesta): confirmar el anticipo guarda `anticipoConfirmadoEn` → `ocupaAgenda`.
+ * - RN-06 (ajustada): cuando los abonos CONFIRMADOS alcanzan el mínimo se guarda
+ *   `anticipoConfirmadoEn` → `ocupaAgenda`; se recalcula al registrar, confirmar o rechazar.
  */
 
 export const MENSAJE_PEDIDO_NO_EXISTE = 'El pedido no existe.';
@@ -418,7 +424,8 @@ export function crearPagosService({
     const pendiente = !cancelado && (!resumen.anticipoConfirmado || !resumen.saldoPagado);
     return {
       ...comun(pedido, config, resumen),
-      puedeSubirComprobante: !cancelado && resumen.estadoAnticipo === 'PENDIENTE',
+      // 4.8a: puede subir otro abono mientras quede algo por pagar (sin contar lo en revisión).
+      puedeSubirComprobante: !cancelado && aCentesimas(resumen.maximoPermitido) > 0n,
       // RN-05: los datos de la cuenta solo los ve el cliente dueño mientras deba algo.
       cuenta:
         pendiente && config
@@ -452,17 +459,39 @@ export function crearPagosService({
     }
   }
 
-  /** 409 si el anticipo ya no admite pagos. */
-  function comprobarAnticipoPendiente(resumen: ResumenPagos, mensajeEnRevision: string): void {
-    if (resumen.estadoAnticipo === 'CONFIRMADO') {
-      throw AppError.conflicto(MENSAJE_ANTICIPO_CONFIRMADO);
+  /**
+   * Monto del abono (4.8a): el indicado o, si no se indica, el que falta para el mínimo. 409 si ya
+   * no cabe ningún abono; 400 en `monto` si supera lo que falta (contando los abonos en revisión).
+   * El tope se vuelve a comprobar con el pedido bloqueado al guardar.
+   */
+  function montoDelAbono(resumen: ResumenPagos, monto: string | undefined): string {
+    if (aCentesimas(resumen.maximoPermitido) === 0n) {
+      throw AppError.conflicto(
+        aCentesimas(resumen.saldoPendiente) === 0n
+          ? MENSAJE_PEDIDO_PAGADO
+          : MENSAJE_ABONOS_EN_REVISION,
+      );
     }
-    if (resumen.estadoAnticipo === 'EN_REVISION') {
-      throw AppError.conflicto(mensajeEnRevision);
+    const elegido = monto ?? abonoPorDefecto(resumen);
+    if (aCentesimas(elegido) > aCentesimas(resumen.maximoPermitido)) {
+      throw errorCampo('monto', mensajeTopeAbono(resumen.maximoPermitido));
     }
-    if (resumen.estadoAnticipo === 'NO_APLICA') {
-      throw AppError.conflicto(MENSAJE_SIN_ANTICIPO);
-    }
+    return elegido;
+  }
+
+  /** ¿Con este abono CONFIRMADO el pedido pasa a ocupar la agenda? (para avisar de cruces). */
+  function completaMinimo(pedido: PedidoParaPago, resumen: ResumenPagos, monto: string): boolean {
+    return (
+      pedido.anticipoConfirmadoEn === null &&
+      aCentesimas(monto) >= aCentesimas(resumen.faltaParaMinimo)
+    );
+  }
+
+  /** El abono ya no cabía al guardarlo (otro abono simultáneo ocupó el hueco): 409 con el máximo. */
+  async function errorTopeEnCarrera(pedidoId: string): Promise<AppError> {
+    const pedido = await pedidoOFallar(pedidoId, null);
+    const { resumen } = calcular(pedido, await repositorio.obtenerConfiguracion());
+    return AppError.conflicto(mensajeTopeAbono(resumen.maximoPermitido));
   }
 
   async function comprobarDuplicados(referencia: string | null, hash: string | null) {
@@ -475,21 +504,13 @@ export function crearPagosService({
     }
   }
 
-  /** Tras un P2002 (carrera) explica QUÉ chocó. */
-  async function errorDeCarrera(
-    referencia: string | null,
-    hash: string | null,
-    tipo: TipoPago,
-  ): Promise<AppError> {
+  /** Tras un P2002 (carrera) explica QUÉ chocó: la referencia o el archivo. */
+  async function errorDeCarrera(referencia: string | null, hash: string | null): Promise<AppError> {
     const duplicado = await repositorio.buscarDuplicados(referencia, hash);
-    if (duplicado.referencia) {
-      return AppError.conflicto(MENSAJE_REFERENCIA_DUPLICADA);
-    }
-    if (duplicado.hash) {
-      return AppError.conflicto(MENSAJE_COMPROBANTE_DUPLICADO);
-    }
     return AppError.conflicto(
-      tipo === 'ANTICIPO' ? MENSAJE_ANTICIPO_EN_REVISION : MENSAJE_SALDO_REGISTRADO,
+      duplicado.hash && !duplicado.referencia
+        ? MENSAJE_COMPROBANTE_DUPLICADO
+        : MENSAJE_REFERENCIA_DUPLICADA,
     );
   }
 
@@ -579,7 +600,7 @@ export function crearPagosService({
         throw AppError.conflicto(MENSAJE_PEDIDO_CANCELADO);
       }
       const { montos, resumen } = calcular(pedido, await repositorio.obtenerConfiguracion());
-      comprobarAnticipoPendiente(resumen, MENSAJE_ANTICIPO_EN_REVISION);
+      const monto = montoDelAbono(resumen, datos.monto);
       validarFecha(datos.fechaPago);
       if (!archivo) {
         throw errorCampo(CAMPO_COMPROBANTE, MENSAJE_FALTA_COMPROBANTE);
@@ -588,14 +609,13 @@ export function crearPagosService({
       const hash = createHash('sha256').update(archivo.contenido).digest('hex');
       await comprobarDuplicados(datos.referencia, hash);
       const clave = await guardarComprobante(archivo.contenido);
-      let id: string | null;
+      let resultado: ResultadoRegistro;
       try {
-        id = await repositorio.registrar({
+        resultado = await repositorio.registrar({
           pedidoId,
-          tipo: 'ANTICIPO',
+          tipo: 'ABONO',
           metodo: 'TRANSFERENCIA',
-          // El monto lo pone el servidor: el anticipo exacto.
-          monto: montos.anticipo,
+          monto,
           estado: 'PENDIENTE_REVISION',
           referencia: datos.referencia,
           hashComprobante: hash,
@@ -610,9 +630,11 @@ export function crearPagosService({
         await borrarArchivo(clave);
         throw error;
       }
-      if (id === null) {
+      if (!resultado.ok) {
         await borrarArchivo(clave);
-        throw await errorDeCarrera(datos.referencia, hash, 'ANTICIPO');
+        throw resultado.motivo === 'excede'
+          ? await errorTopeEnCarrera(pedidoId)
+          : await errorDeCarrera(datos.referencia, hash);
       }
       return vistaCliente(await pedidoOFallar(pedidoId, clienteId));
     },
@@ -623,31 +645,19 @@ export function crearPagosService({
         throw AppError.conflicto(MENSAJE_PEDIDO_CANCELADO);
       }
       const { montos, resumen } = calcular(pedido, await repositorio.obtenerConfiguracion());
-      if (datos.tipo === 'ANTICIPO') {
-        comprobarAnticipoPendiente(resumen, MENSAJE_ANTICIPO_EN_REVISION_ADMIN);
-      } else if (resumen.estadoSaldo === 'NO_APLICA') {
-        throw AppError.conflicto(MENSAJE_SIN_SALDO);
-      } else if (resumen.estadoSaldo === 'PAGADO') {
-        throw AppError.conflicto(MENSAJE_SALDO_REGISTRADO);
-      }
-      const esperado = datos.tipo === 'ANTICIPO' ? montos.anticipo : montos.saldo;
-      if (datos.monto !== esperado) {
-        throw errorCampo(
-          'monto',
-          `El monto debe ser exactamente ${dinero(esperado)} (${
-            datos.tipo === 'ANTICIPO' ? 'el anticipo' : 'el saldo'
-          } pendiente del pedido).`,
-        );
-      }
+      const monto = montoDelAbono(resumen, datos.monto);
       validarFecha(datos.fechaPago);
       const referencia = 'referencia' in datos ? datos.referencia : null;
       await comprobarDuplicados(referencia, null);
-      const avisoAgenda = datos.tipo === 'ANTICIPO' ? await avisoAlConfirmarAnticipo(pedido) : null;
-      const id = await repositorio.registrar({
+      // RF-18: si este abono confirmado completa el mínimo, el pedido entra en la agenda.
+      const avisoAgenda = completaMinimo(pedido, resumen, monto)
+        ? await avisoAlConfirmarAnticipo(pedido)
+        : null;
+      const resultado = await repositorio.registrar({
         pedidoId,
-        tipo: datos.tipo,
+        tipo: 'ABONO',
         metodo,
-        monto: esperado,
+        monto,
         estado: 'CONFIRMADO',
         referencia,
         hashComprobante: null,
@@ -658,18 +668,25 @@ export function crearPagosService({
         revisadoEn: ahora(),
         fijarAnticipo: fijarAnticipo(montos),
       });
-      if (id === null) {
-        throw await errorDeCarrera(referencia, null, datos.tipo);
+      if (!resultado.ok) {
+        throw resultado.motivo === 'excede'
+          ? await errorTopeEnCarrera(pedidoId)
+          : await errorDeCarrera(referencia, null);
       }
       return { ...(await vistaAdmin(await pedidoOFallar(pedidoId, null))), avisoAgenda };
     },
 
     confirmar: async (adminId, pagoId) => {
       const pago = await pagoOFallar(pagoId);
-      const avisoAgenda =
-        pago.estado === 'PENDIENTE_REVISION' && pago.tipo === 'ANTICIPO'
-          ? await avisoAlConfirmarAnticipo(await pedidoOFallar(pago.pedidoId, null))
-          : null;
+      let avisoAgenda: AvisoAgenda | null = null;
+      if (pago.estado === 'PENDIENTE_REVISION') {
+        // RF-18: aviso de cruces solo si al confirmarlo se alcanza el mínimo (RN-06 ajustada).
+        const pedido = await pedidoOFallar(pago.pedidoId, null);
+        const { resumen } = calcular(pedido, await repositorio.obtenerConfiguracion());
+        if (completaMinimo(pedido, resumen, pago.monto)) {
+          avisoAgenda = await avisoAlConfirmarAnticipo(pedido);
+        }
+      }
       if (
         pago.estado !== 'PENDIENTE_REVISION' ||
         !(await repositorio.confirmar(pagoId, adminId, ahora()))

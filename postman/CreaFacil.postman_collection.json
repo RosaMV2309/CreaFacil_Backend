@@ -8191,9 +8191,11 @@
                   "const v = pm.response.json();",
                   "const pago = v.pagosRegistrados[0];",
                   "pm.collectionVariables.set('idPagoAnticipo', pago.id);",
-                  "pm.test('PENDIENTE_REVISION por el anticipo exacto, referencia normalizada', function () {",
+                  "pm.test('abono por el mínimo (sin monto) en revisión, referencia normalizada', function () {",
                   "    pm.expect(v.estadoAnticipo).to.eql('EN_REVISION');",
-                  "    pm.expect(v.puedeSubirComprobante).to.be.false;",
+                  "    pm.expect(pago.tipo).to.eql('ABONO');",
+                  "    pm.expect(v.totalEnRevision).to.eql(pm.collectionVariables.get('anticipoPago1'));",
+                  "    pm.expect(v.puedeSubirComprobante).to.be.true;",
                   "    pm.expect(pago.estado).to.eql('PENDIENTE_REVISION');",
                   "    pm.expect(pago.monto).to.eql(pm.collectionVariables.get('anticipoPago1'));",
                   "    pm.expect(pago.referencia).to.eql(pm.collectionVariables.get('referenciaPago').replace(/\\s/g, '').toUpperCase());",
@@ -9037,7 +9039,7 @@
           "response": []
         },
         {
-          "name": "Panel: efectivo del saldo con un monto distinto (400)",
+          "name": "Panel: abono en efectivo mayor de lo que falta (400)",
           "event": [
             {
               "listen": "test",
@@ -9047,8 +9049,10 @@
                   "pm.test('responde 400', function () {",
                   "    pm.response.to.have.status(400);",
                   "});",
-                  "pm.test('el monto debe ser exactamente el saldo', function () {",
-                  "    pm.expect(pm.response.json().error.detalles[0].campo).to.eql('monto');",
+                  "pm.test('el abono no puede superar lo que falta', function () {",
+                  "    const detalle = pm.response.json().error.detalles[0];",
+                  "    pm.expect(detalle.campo).to.eql('monto');",
+                  "    pm.expect(detalle.mensaje).to.match(/^El abono no puede superar \\$ /);",
                   "});"
                 ]
               }
@@ -9077,7 +9081,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"tipo\": \"SALDO\",\n  \"monto\": \"0.01\",\n  \"fechaPago\": \"{{fechaPagoHoy}}\"\n}",
+              "raw": "{\n  \"monto\": \"99999.00\",\n  \"fechaPago\": \"{{fechaPagoHoy}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9252,6 +9256,8 @@
                   "pm.test('anticipo confirmado, saldo pagado y cuenta oculta', function () {",
                   "    pm.expect(v.estadoAnticipo).to.eql('CONFIRMADO');",
                   "    pm.expect(v.estadoSaldo).to.eql('PAGADO');",
+                  "    pm.expect(v.saldoPendiente).to.eql('0.00');",
+                  "    pm.expect(v.maximoPermitido).to.eql('0.00');",
                   "    pm.expect(v.cuenta).to.be.null;",
                   "    pm.expect(v.pagosRegistrados).to.have.lengthOf(2);",
                   "});"
