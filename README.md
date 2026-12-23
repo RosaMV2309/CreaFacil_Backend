@@ -156,6 +156,7 @@ Decisiones clave:
 | `SOLICITUD_MAX_IMAGENES`             | No               | Imágenes de referencia por solicitud, 1 a 10 (por defecto `5`)                                                      |
 | `AGENDA_EXIGIR_ANTICIPO`             | No               | RN-06 (propuesta v1.1): `true` (por defecto) = sin anticipo confirmado el pedido es tentativo; `false` = solo RN-03 |
 | `AGENDA_RANGO_MAX_DIAS`              | No               | Días máximos del rango de `GET /admin/agenda`, 7 a 366 (por defecto `93`)                                           |
+| `AVISO_ENTREGA_DIAS`                 | No               | Avisos (RF-20): días de antelación del aviso de entrega próxima, 0 a 30 (por defecto `2`)                           |
 | `ADMIN_EMAIL`                        | Seed             | Correo de la administradora inicial                                                                                 |
 | `ADMIN_PASSWORD`                     | Seed             | Contraseña inicial (8 a 72 caracteres; se guarda como hash)                                                         |
 | `ADMIN_NOMBRE`                       | No               | Nombre de la administradora (por defecto `Administradora`)                                                          |
@@ -187,6 +188,7 @@ Las pruebas de integración leen `DATABASE_URL_TEST` de `.env.test` (ignorado po
 | `npm run db:seed`                                   | Carga los datos base (idempotente)                                                            |
 | `npm run db:limpiar-pruebas`                        | Borra los clientes de prueba de newman (ver «Pruebas»)                                        |
 | `npm run db:studio`                                 | Abre Prisma Studio para ver los datos                                                         |
+| `npm run avisos:entrega-proxima`                    | Crea los avisos de entrega próxima de todos los clientes (idempotente; ver «Avisos»)          |
 | `npm run db:depurar-versiones-precios -- --simular` | Muestra las versiones de precios duplicadas que se borrarían (ver «Configuración de precios») |
 
 ## Endpoints
@@ -239,6 +241,11 @@ Las pruebas de integración leen `DATABASE_URL_TEST` de `.env.test` (ignorado po
 | GET    | `/api/v1/archivos/comprobantes/:pagoId`   | Firma temporal     | Comprobante privado en disco (enlace firmado que caduca)    |
 | GET    | `/api/v1/admin/agenda?desde&hasta`        | Bearer + ADMIN     | Trabajos confirmados y tentativos del rango (RF-15, RF-19)  |
 | POST   | `/api/v1/admin/agenda/comprobar`          | Bearer + ADMIN     | Cruces de un rango de fechas, sin guardar (RF-17)           |
+| GET    | `/api/v1/notificaciones`                  | Bearer + CLIENTE   | Mis avisos, paginados, con `noLeidas` (RF-20, RN-05)        |
+| GET    | `/api/v1/notificaciones/contador`         | Bearer + CLIENTE   | Número de avisos sin leer (campana)                         |
+| PATCH  | `/api/v1/notificaciones/:id/leida`        | Bearer + CLIENTE   | Marcar un aviso mío como leído (ajeno → 404)                |
+| PATCH  | `/api/v1/notificaciones/leidas`           | Bearer + CLIENTE   | Marcar todos mis avisos como leídos                         |
+| GET    | `/api/v1/admin/notificaciones`            | Bearer + ADMIN     | Pendientes: comprobantes por revisar y solicitudes          |
 
 Lista completa de las rutas de pagos en la sección [Pagos](#pagos-borrador-dercas-v11-rf-12-rf-13-rf-23-rn-02-rn-05-rnf-01-rnf-04).
 
@@ -1599,6 +1606,51 @@ En las solicitudes `pedidoId`, `duracionEstimadaDias` y `anticipoConfirmado` son
   y `anticipoVencido` (pasó el plazo desde la creación del pedido sin anticipo confirmado). **Solo avisa**: no cancela nada.
 - **Política de devolución** (`politicaDevolucion`): texto que se muestra al cliente. Las devoluciones las registra la
   administradora como decida; el sistema no las automatiza.
+
+## Avisos (RF-20)
+
+Avisos **dentro de la app** (campana y contador), guardados en la tabla `notificaciones`. Siempre
+van al **cliente dueño** del objeto (RN-05). Las notificaciones push con Firebase Cloud Messaging
+(RNF-09) **quedan pendientes** para una fase posterior.
+
+> ⚠️ **Migración `20261222120000_avisos_abonos`** (solo aditiva): añade `ABONO_CONFIRMADO` y
+> `ABONO_RECHAZADO` al enum `TipoNotificacion`. Tras integrar y con respaldo: `npm run db:deploy`.
+
+### Eventos
+
+| Tipo                    | Cuándo                                                                                             | `referenciaId` / `destino` |
+| ----------------------- | -------------------------------------------------------------------------------------------------- | -------------------------- |
+| `COTIZACION_DISPONIBLE` | La administradora envía la cotización o responde una solicitud con precio (RN-01: «estimado»)      | Cotización / `COTIZACION`  |
+| `PEDIDO_ACEPTADO`       | Se crea el pedido (convertir una cotización aceptada)                                              | Pedido / `PEDIDO`          |
+| `CAMBIO_ESTADO_PEDIDO`  | Cada cambio de estado; incluye el comentario si lo hay                                             | Pedido / `PEDIDO`          |
+| `ABONO_CONFIRMADO`      | Se confirma un comprobante, o la administradora registra un abono (efectivo, transferencia, saldo) | Pedido / `PEDIDO`          |
+| `ABONO_RECHAZADO`       | Se rechaza un comprobante (con el motivo)                                                          | Pedido / `PEDIDO`          |
+| `ENTREGA_PROXIMA`       | Pedido PENDIENTE, EN_PROCESO o LISTO con la entrega entre hoy y hoy + `AVISO_ENTREGA_DIAS`         | Pedido / `PEDIDO`          |
+
+- **Sin cron**: los de entrega próxima se generan al consultar los avisos del cliente (lista o
+  contador) y con `npm run avisos:entrega-proxima` (para todos; se puede programar). Uno por pedido y
+  fecha de entrega (idempotente, también con consultas simultáneas); si cambia la fecha, se avisa de la
+  nueva. Días de Ecuador (America/Guayaquil).
+- **No rompen la operación**: el aviso se guarda después de confirmar la operación, fuera de su
+  transacción. Si falla, se registra en la consola (`console.warn`) y la operación responde igual.
+
+### Endpoints del cliente
+
+- `GET /api/v1/notificaciones?soloNoLeidas=true|false&pagina&porPagina` →
+  `{ datos: [{ id, tipo, titulo, mensaje, leida, leidaEn, referenciaId, destino: { tipo: 'COTIZACION' | 'PEDIDO', id } | null, creadaEn }], paginacion, noLeidas }`
+  (más reciente primero).
+- `GET /api/v1/notificaciones/contador` → `{ noLeidas }`.
+- `PATCH /api/v1/notificaciones/:id/leida` (sin cuerpo) → `{ notificacion, noLeidas }`. Ajena o
+  inexistente → 404 «La notificación no existe.». Si ya estaba leída conserva su `leidaEn`.
+- `PATCH /api/v1/notificaciones/leidas` (sin cuerpo) → `{ marcadas, noLeidas: 0 }`.
+- Sin token → 401; la administradora → 403; parámetros inválidos → 400 `VALIDACION`.
+
+### Pendientes de la administradora
+
+`GET /api/v1/admin/notificaciones?limite=1..50` (por defecto 20) →
+`{ total, comprobantesPorRevisar, solicitudesPendientes, datos: [{ tipo: 'COMPROBANTE_POR_REVISAR' | 'SOLICITUD_NUEVA', titulo, mensaje, referenciaId, destino: { tipo: 'PAGO' | 'SOLICITUD', id }, creadaEn }] }`.
+Se **calculan** al consultar (pagos en revisión y solicitudes pendientes): no se guardan ni se marcan
+como leídos.
 
 ## Formato de errores
 
