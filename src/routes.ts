@@ -16,6 +16,11 @@ import {
   crearModuloPagos,
   crearPagosClienteRouter,
 } from './modules/pagos/pagos.routes.js';
+import {
+  crearAvisadorPrisma,
+  crearModuloNotificaciones,
+  crearNotificacionesRouter,
+} from './modules/notificaciones/notificaciones.routes.js';
 import { crearPedidosRouter } from './modules/pedidos/pedidos.routes.js';
 import {
   crearArchivosPrivadosRouter,
@@ -45,6 +50,11 @@ export function crearRouterApi(
   });
 
   const router = Router();
+  // Avisos dentro de la app (6.1, RF-20): un único avisador para todos los módulos.
+  const avisos = dependencias.avisos ?? crearAvisadorPrisma(dependencias.prisma);
+  const notificaciones = crearModuloNotificaciones(dependencias.prisma, {
+    diasEntrega: env.AVISO_ENTREGA_DIAS,
+  });
 
   router.get('/', (_req, res) => {
     res.json({ nombre: NOMBRE_API, version: VERSION_API });
@@ -94,6 +104,7 @@ export function crearRouterApi(
     urlBase: env.PUBLIC_BASE_URL,
     secreto: secretoEnlaces,
     caducidadSegundos: env.CLOUDINARY_URL_FIRMADA_SEGUNDOS,
+    avisos,
   });
   router.use('/solicitudes', crearSolicitudesRouter(solicitudes, tokens));
   router.use('/archivos', crearArchivosPrivadosRouter(solicitudes.servicio));
@@ -115,9 +126,12 @@ export function crearRouterApi(
     agenda,
     ladoMaximoComprobante: env.COMPROBANTE_LADO_MAXIMO,
     pesoObjetivoComprobanteKb: env.COMPROBANTE_PESO_OBJETIVO_KB,
+    avisos,
   });
   router.use('/pedidos', crearPagosClienteRouter(pagos, tokens));
   router.use('/archivos', crearArchivosComprobantesRouter(pagos.servicio));
+  // Avisos del cliente (6.1, RF-20, RN-05): campana y contador.
+  router.use('/notificaciones', crearNotificacionesRouter(notificaciones, tokens));
 
   // Rutas de la administradora: el grupo aplica auth + requireRole('ADMIN') a TODO /admin
   // (RF-02, RNF-03). Las secciones nuevas se registran en MODULOS_ADMIN, nunca aquí.
@@ -131,6 +145,8 @@ export function crearRouterApi(
       solicitudes: solicitudes.servicio,
       pagos: pagos.servicio,
       agenda,
+      avisos,
+      notificaciones,
     }),
   );
 

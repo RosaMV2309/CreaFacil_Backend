@@ -8,6 +8,13 @@ import {
   type CotizacionAdminDetalle,
 } from '../cotizaciones/cotizaciones.service.js';
 import {
+  type Avisador,
+  avisoAbonoConfirmado,
+  avisoCambioEstado,
+  avisoPedidoAceptado,
+  SIN_AVISOS,
+} from '../notificaciones/avisos.js';
+import {
   calcularAnticipo,
   dinero,
   errorFechaPago,
@@ -398,6 +405,8 @@ export interface DependenciasPedidos {
   readonly ahora?: () => Date;
   /** Agenda para el aviso de cruces (RF-17, RF-18). */
   readonly agenda?: ComprobadorAgenda;
+  /** Avisos dentro de la app (6.1, RF-20). Nunca rompen la operación. */
+  readonly avisos?: Avisador;
 }
 
 /** Avisos de pagos al entregar (no bloquean: la encargada decide, como RN-04). Función pura. */
@@ -423,6 +432,7 @@ export function crearPedidosService({
   repositorio,
   ahora = () => new Date(),
   agenda = SIN_CRUCES,
+  avisos = SIN_AVISOS,
 }: DependenciasPedidos): PedidosService {
   async function obtenerOFallar(id: string, clienteId: string | null) {
     const pedido = await repositorio.obtener(id, clienteId);
@@ -536,7 +546,18 @@ export function crearPedidosService({
         // Otra petición la convirtió a la vez (índice único).
         throw AppError.conflicto(MENSAJE_YA_TIENE_PEDIDO);
       }
-      return { ...(await detalleAdmin(id)), avisoAgenda };
+      const detalle = await detalleAdmin(id);
+      // RF-20: «pedido aceptado» al cliente dueño.
+      await avisos.notificar(
+        avisoPedidoAceptado({
+          clienteId: cotizacion.clienteId,
+          pedidoId: id,
+          servicio: detalle.servicio?.nombre ?? null,
+          precioAcordado: detalle.precioAcordado,
+          fechaEntregaPrevista: detalle.fechaEntregaPrevista,
+        }),
+      );
+      return { ...detalle, avisoAgenda };
     },
 
     cambiarEstado: async (adminId, id, { estado, comentario, pagoSaldo }) => {
@@ -574,6 +595,27 @@ export function crearPedidosService({
         );
       }
       const detalle = aDetalleAdminPedido(actual, ctx);
+      // RF-20: «cambio de estado» (con el comentario, que el cliente ya ve en el historial) y, si se
+      // registró el último abono al entregar, «abono confirmado».
+      await avisos.notificar(
+        avisoCambioEstado({
+          clienteId: actual.clienteId,
+          pedidoId: id,
+          servicio: detalle.servicio?.nombre ?? null,
+          estado,
+          comentario: comentario ?? null,
+        }),
+      );
+      if (pago) {
+        await avisos.notificar(
+          avisoAbonoConfirmado({
+            clienteId: actual.clienteId,
+            pedidoId: id,
+            monto: pago.monto,
+            registradoPorAdmin: pago.metodo,
+          }),
+        );
+      }
       return {
         ...detalle,
         avisoPagos: estado === 'ENTREGADO' ? avisosPagosAlEntregar(detalle.pagos) : [],

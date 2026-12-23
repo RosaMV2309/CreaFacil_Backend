@@ -11,6 +11,13 @@ import { crearCategoriasAdminRouter } from '../categorias/categorias.routes.js';
 import { crearConfiguracionPreciosAdminRouter } from '../configuracion-precios/configuracion-precios.routes.js';
 import { crearCotizacionesAdminRouter } from '../cotizaciones/cotizaciones.routes.js';
 import { crearMaterialesAdminRouter } from '../materiales/materiales.routes.js';
+import type { Avisador } from '../notificaciones/avisos.js';
+import {
+  crearAvisadorPrisma,
+  crearModuloNotificaciones,
+  crearNotificacionesAdminRouter,
+} from '../notificaciones/notificaciones.routes.js';
+import type { NotificacionesService } from '../notificaciones/notificaciones.service.js';
 import {
   crearConfiguracionPagosAdminRouter,
   crearModuloPagos,
@@ -57,7 +64,14 @@ export interface DependenciasAdmin {
   readonly pagos?: PagosService;
   /** Servicio de la agenda ya configurado (5.1). Si no se indica, uno con valores por defecto. */
   readonly agenda?: AgendaService;
+  /** Avisos al cliente (6.1, RF-20). Si no se indica, los de la misma base de datos. */
+  readonly avisos?: Avisador;
+  /** Servicio de avisos ya configurado (6.1). Si no se indica, uno con valores por defecto. */
+  readonly notificaciones?: NotificacionesService;
 }
+
+const avisador = ({ avisos, prisma }: DependenciasAdmin): Avisador =>
+  avisos ?? crearAvisadorPrisma(prisma);
 
 /** Servicio de la agenda de las dependencias, o uno por defecto (pruebas del grupo /admin). */
 const servicioAgenda = ({ agenda, prisma }: DependenciasAdmin): AgendaService =>
@@ -88,7 +102,11 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
     prefijo: '/configuracion-precios',
     crearRouter: ({ prisma }) => crearConfiguracionPreciosAdminRouter(prisma),
   },
-  { prefijo: '/cotizaciones', crearRouter: ({ prisma }) => crearCotizacionesAdminRouter(prisma) },
+  {
+    prefijo: '/cotizaciones',
+    crearRouter: (dependencias) =>
+      crearCotizacionesAdminRouter(dependencias.prisma, avisador(dependencias)),
+  },
   {
     prefijo: '/solicitudes',
     crearRouter: ({ prisma, almacenamiento, solicitudes }) =>
@@ -99,7 +117,11 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
   {
     prefijo: '/pedidos',
     crearRouter: (dependencias) =>
-      crearPedidosAdminRouter(dependencias.prisma, servicioAgenda(dependencias)),
+      crearPedidosAdminRouter(
+        dependencias.prisma,
+        servicioAgenda(dependencias),
+        avisador(dependencias),
+      ),
   },
   // Pagos (4.4–4.5, borrador DERCAS v1.1).
   {
@@ -118,6 +140,12 @@ export const MODULOS_ADMIN: readonly ModuloAdmin[] = [
   {
     prefijo: '/agenda',
     crearRouter: (dependencias) => crearAgendaAdminRouter(servicioAgenda(dependencias)),
+  },
+  // Avisos (6.1): lo pendiente de la administradora (comprobantes y solicitudes).
+  {
+    prefijo: '/notificaciones',
+    crearRouter: ({ notificaciones, prisma }) =>
+      crearNotificacionesAdminRouter(notificaciones ?? crearModuloNotificaciones(prisma)),
   },
 ];
 
