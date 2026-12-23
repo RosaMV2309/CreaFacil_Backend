@@ -295,6 +295,7 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
       pedidos: 1,
       historialPedidos: 1,
       pagos: 1,
+      notificaciones: 1,
       servicios: 0,
       fotos: 0,
       archivos: 0,
@@ -634,7 +635,7 @@ describe('limpieza de los datos de prueba de newman (integración)', () => {
     expect(salida).toContain('Clientes de prueba encontrados: 3 (newman: 2, antiguos: 1)');
     expect(salida).toContain(
       'Borrados: 3 usuarios, 1 cotizaciones, 1 solicitudes, 1 pedidos, 1 cambios de estado, ' +
-        '1 pagos, 0 servicios, 0 fotos (0 archivos), 1 categorías y 1 materiales.',
+        '1 pagos, 1 avisos, 0 servicios, 0 fotos (0 archivos), 1 categorías y 1 materiales.',
     );
     // Después, las versiones de prueba de la configuración de precios y la configuración de pagos
     // ficticia (aquí no hay ninguna).

@@ -79,6 +79,8 @@ export interface RecuentoBorrado {
   historialPedidos: number;
   /** Pagos de los pedidos de prueba (4.4); sus comprobantes cuentan en `archivos`. */
   pagos: number;
+  /** Avisos de los clientes de prueba (6.1); también caerían en cascada con el usuario. */
+  notificaciones: number;
   servicios: number;
   /** Registros de fotos de los servicios de prueba. */
   fotos: number;
@@ -111,7 +113,7 @@ export const AYUDA = [
   `Borra los clientes de prueba de newman (correo *${DOMINIO_NEWMAN}) y sus datos relacionados,`,
   `y las categorías y los materiales de prueba (nombre que empieza por «${PREFIJO_CATALOGO_NEWMAN}»),`,
   'y las versiones de prueba de la configuración de precios (tarifa 9876.54 y factores 4.97/4.98/4.99),',
-  'los pagos y comprobantes de sus pedidos y la configuración de pagos ficticia (titular «[newman] …»).',
+  'los pagos y comprobantes de sus pedidos, sus avisos y la configuración de pagos ficticia (titular «[newman] …»).',
   '  --simular           Muestra lo que se borraría sin borrar nada.',
   `  --incluir-antiguos  Incluye también los antiguos ${PREFIJO_ANTIGUO}<marca>${DOMINIO_ANTIGUO}.`,
   '  --ayuda             Muestra esta ayuda.',
@@ -166,6 +168,7 @@ const SIN_BORRADOS: RecuentoBorrado = {
   pedidos: 0,
   historialPedidos: 0,
   pagos: 0,
+  notificaciones: 0,
   servicios: 0,
   fotos: 0,
   archivos: 0,
@@ -269,6 +272,8 @@ async function borrarDatosPrueba(
     });
     const solicitudes = await tx.solicitud.deleteMany({ where: { clienteId: { in: ids } } });
     const cotizaciones = await tx.cotizacion.deleteMany({ where: { clienteId: { in: ids } } });
+    // 6.1: sus avisos se borran de forma explícita para contarlos (la cascada haría lo mismo).
+    const notificaciones = await tx.notificacion.deleteMany({ where: { usuarioId: { in: ids } } });
     const usuarios = await tx.usuario.deleteMany({ where: { id: { in: ids }, rol: 'CLIENTE' } });
 
     // Catálogo de prueba: DESPUÉS de los clientes, porque sus cotizaciones y solicitudes (ya
@@ -320,6 +325,7 @@ async function borrarDatosPrueba(
         pedidos: pedidos.count,
         historialPedidos: historialPedidos.count,
         pagos: pagos.count,
+        notificaciones: notificaciones.count,
         servicios: serviciosBorrados.count,
         fotos: fotos.count,
         categorias: categorias.count,
@@ -416,7 +422,7 @@ export function describirResultado(resultado: ResultadoLimpieza): string[] {
       `Borrados: ${borrados.usuarios} usuarios, ${borrados.cotizaciones} cotizaciones, ` +
         `${borrados.solicitudes} solicitudes, ${borrados.pedidos} pedidos, ` +
         `${borrados.historialPedidos} cambios de estado, ${borrados.pagos} pagos, ` +
-        `${borrados.servicios} servicios, ` +
+        `${borrados.notificaciones} avisos, ${borrados.servicios} servicios, ` +
         `${borrados.fotos} fotos (${borrados.archivos} archivos), ${borrados.categorias} ` +
         `categorías y ${borrados.materiales} materiales.`,
     );
