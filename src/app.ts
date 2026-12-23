@@ -3,6 +3,7 @@ import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
 
 import type { Env } from './config/env.js';
+import type { Avisador } from './modules/notificaciones/avisos.js';
 import { crearRouterApi } from './routes.js';
 import {
   type AlmacenamientoArchivos,
@@ -37,6 +38,11 @@ export interface DependenciasApp {
    * elige con ALMACENAMIENTO_FOTOS (disco local por defecto o Cloudinary; ver `seleccion.ts`).
    */
   almacenamiento?: AlmacenamientoArchivos;
+  /**
+   * Avisos al cliente (6.1, RF-20). Si no se inyecta, se guardan en la tabla `notificaciones`.
+   * Las pruebas pasan uno que falla para comprobar que la operación principal no se rompe.
+   */
+  avisos?: Avisador;
 }
 
 export function crearApp(env: Env, dependencias: DependenciasApp): Express {

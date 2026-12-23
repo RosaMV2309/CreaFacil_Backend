@@ -5,6 +5,8 @@ import { crearAuth } from '../../shared/middlewares/auth.js';
 import { requireRole } from '../../shared/middlewares/require-role.js';
 import { validate } from '../../shared/middlewares/validate.js';
 import type { ServicioTokens } from '../../shared/security/tokens.js';
+import type { Avisador } from '../notificaciones/avisos.js';
+import { crearAvisadorPrisma } from '../notificaciones/notificaciones.routes.js';
 import { crearCotizacionesController } from './cotizaciones.controller.js';
 import { crearCotizacionesRepository } from './cotizaciones.repository.js';
 import {
@@ -16,8 +18,10 @@ import {
 } from './cotizaciones.schemas.js';
 import { crearCotizacionesService } from './cotizaciones.service.js';
 
-function crearControlador(prisma: PrismaClient) {
-  return crearCotizacionesController(crearCotizacionesService(crearCotizacionesRepository(prisma)));
+function crearControlador(prisma: PrismaClient, avisos?: Avisador) {
+  return crearCotizacionesController(
+    crearCotizacionesService(crearCotizacionesRepository(prisma), avisos),
+  );
 }
 
 export interface DependenciasCotizaciones {
@@ -55,8 +59,9 @@ export function crearCotizacionesRouter({
  * Cotizaciones de la administradora en `/api/v1/admin/cotizaciones` (RF-09, RF-11, RN-01).
  * NO añade auth ni requireRole: los aplica UNA vez el grupo `/admin` (MODULOS_ADMIN).
  */
-export function crearCotizacionesAdminRouter(prisma: PrismaClient): Router {
-  const controlador = crearControlador(prisma);
+export function crearCotizacionesAdminRouter(prisma: PrismaClient, avisos?: Avisador): Router {
+  // RF-20: al enviar, aviso «cotización disponible» al cliente.
+  const controlador = crearControlador(prisma, avisos ?? crearAvisadorPrisma(prisma));
   const router = Router();
   router.get('/', validate(esquemasListar), controlador.listarAdmin);
   router.get('/:id', validate(esquemasId), controlador.obtenerAdmin);

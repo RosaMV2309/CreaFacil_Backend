@@ -10989,6 +10989,1236 @@
       ]
     },
     {
+      "name": "Avisos",
+      "description": "Avisos dentro de la app (6.1, RF-20, RN-05): campana y contador del cliente; los genera el servidor al enviar la cotización, crear el pedido, cambiar el estado, confirmar o rechazar un abono y, sin cron, al consultar los avisos (entrega próxima). Los pendientes de la administradora están en /admin/notificaciones. Datos de prueba de newman ([newman] y @newman.creafacil.test).",
+      "item": [
+        {
+          "name": "Avisos sin sesión (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Avisos con el token de la administradora (403, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Contador de avisos no leídos (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('devuelve solo noLeidas (número)', function () {",
+                  "    const v = pm.response.json();",
+                  "    pm.expect(Object.keys(v)).to.eql(['noLeidas']);",
+                  "    pm.expect(v.noLeidas).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones/contador",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones", "contador"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Mis avisos: los de los flujos anteriores (200, RF-20)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const v = pm.response.json();",
+                  "const avisos = pm.response.json().datos;",
+                  "const de = function (tipo, ref) { return avisos.filter(function (n) { return n.tipo === tipo && n.referenciaId === ref; }); };",
+                  "pm.test('forma {datos, paginacion, noLeidas} y campos de cada aviso', function () {",
+                  "    pm.expect(v).to.have.keys('datos', 'paginacion', 'noLeidas');",
+                  "    pm.expect(v.paginacion.pagina).to.eql(1);",
+                  "    pm.expect(avisos.length).to.be.above(0);",
+                  "    pm.expect(Object.keys(avisos[0]).sort()).to.eql(['creadaEn', 'destino', 'id', 'leida', 'leidaEn', 'mensaje', 'referenciaId', 'tipo', 'titulo']);",
+                  "});",
+                  "pm.test('cotización disponible, pedido aceptado, abono confirmado y entregado (carpeta Pagos)', function () {",
+                  "    const pedido = pm.collectionVariables.get('idPedidoPago1');",
+                  "    const cot = de('COTIZACION_DISPONIBLE', pm.collectionVariables.get('idCotizacionPago1'));",
+                  "    pm.expect(cot).to.have.lengthOf(1);",
+                  "    pm.expect(cot[0].destino).to.eql({ tipo: 'COTIZACION', id: pm.collectionVariables.get('idCotizacionPago1') });",
+                  "    pm.expect(de('PEDIDO_ACEPTADO', pedido)).to.have.lengthOf(1);",
+                  "    pm.expect(de('ABONO_CONFIRMADO', pedido).length).to.be.at.least(1);",
+                  "    const estados = de('CAMBIO_ESTADO_PEDIDO', pedido).map(function (n) { return n.titulo; });",
+                  "    pm.expect(estados).to.include('Tu pedido está entregado');",
+                  "    pm.expect(de('PEDIDO_ACEPTADO', pedido)[0].destino).to.eql({ tipo: 'PEDIDO', id: pedido });",
+                  "});",
+                  "pm.test('orden: más reciente primero', function () {",
+                  "    for (let i = 1; i < avisos.length; i++) { pm.expect(avisos[i - 1].creadaEn >= avisos[i].creadaEn).to.be.true; }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones?pagina=1&porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones"],
+              "query": [
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "El otro cliente no ve mis avisos (200, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('ningún aviso de mis pedidos ni cotizaciones', function () {",
+                  "    const mios = [pm.collectionVariables.get('idPedidoPago1'), pm.collectionVariables.get('idCotizacionPago1')];",
+                  "    pm.response.json().datos.forEach(function (n) { pm.expect(mios).to.not.include(n.referenciaId); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtroCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones?porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones"],
+              "query": [
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Avisos con filtros inválidos (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('error de validación en español', function () {",
+                  "    pm.expect(pm.response.json().error.codigo).to.eql('VALIDACION');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones?soloNoLeidas=quizas&porPagina=0",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones"],
+              "query": [
+                {
+                  "key": "soloNoLeidas",
+                  "value": "quizas"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: cotización para los avisos (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Día de hoy en Ecuador (UTC−5): el pedido se entrega MAÑANA (dentro de AVISO_ENTREGA_DIAS = 2).",
+                  "const hoy = new Date(Date.now() - 5 * 3600000);",
+                  "const dia = function (dias) { return new Date(hoy.getTime() + dias * 86400000).toISOString().slice(0, 10); };",
+                  "pm.collectionVariables.set('fechaPagoHoy', dia(0));",
+                  "pm.collectionVariables.set('fechaInicioAvisos', dia(0));",
+                  "pm.collectionVariables.set('fechaEntregaAvisos', dia(1));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idCotizacionAvisos', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"{{idServicioCotiz}}\",\n  \"complejidad\": \"BAJA\",\n  \"cantidad\": 1,\n  \"detallesDiseno\": \"Piñata para la prueba de avisos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: enviar la cotización con precio final 12.40 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cotizaciones/{{idCotizacionAvisos}}/enviar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "cotizaciones", "{{idCotizacionAvisos}}", "enviar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precioFinal\": \"12.40\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Aviso «cotización disponible» con el precio final (200, RF-20)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const avisos = pm.response.json().datos;",
+                  "const de = function (tipo, ref) { return avisos.filter(function (n) { return n.tipo === tipo && n.referenciaId === ref; }); };",
+                  "pm.test('un aviso no leído con el precio y destino a la cotización', function () {",
+                  "    const id = pm.collectionVariables.get('idCotizacionAvisos');",
+                  "    const lista = de('COTIZACION_DISPONIBLE', id);",
+                  "    pm.expect(lista).to.have.lengthOf(1);",
+                  "    pm.expect(lista[0].titulo).to.eql('Tu cotización está lista');",
+                  "    pm.expect(lista[0].mensaje).to.include('precio $ 12.40');",
+                  "    pm.expect(lista[0].leida).to.be.false;",
+                  "    pm.expect(lista[0].leidaEn).to.be.null;",
+                  "    pm.expect(lista[0].destino).to.eql({ tipo: 'COTIZACION', id: id });",
+                  "    pm.collectionVariables.set('idAvisoCotizacion', lista[0].id);",
+                  "    avisos.forEach(function (n) { pm.expect(n.leida).to.be.false; });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones?soloNoLeidas=true&porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones"],
+              "query": [
+                {
+                  "key": "soloNoLeidas",
+                  "value": "true"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Preparar: aceptar la cotización (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cotizaciones/{{idCotizacionAvisos}}/aceptar",
+              "host": ["{{baseUrl}}"],
+              "path": ["cotizaciones", "{{idCotizacionAvisos}}", "aceptar"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: convertir en pedido con entrega mañana (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set('idPedidoAvisos', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cotizacionId\": \"{{idCotizacionAvisos}}\",\n  \"fechaInicio\": \"{{fechaInicioAvisos}}\",\n  \"fechaEntregaPrevista\": \"{{fechaEntregaAvisos}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Subir un comprobante de 2.00 (201, en revisión)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.collectionVariables.set('referenciaAvisos', 'AV' + Date.now());"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const pago = pm.response.json().pagosRegistrados.find(function (p) { return p.estado === 'PENDIENTE_REVISION'; });",
+                  "pm.collectionVariables.set('idPagoAvisos', pago.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pedidos/{{idPedidoAvisos}}/pagos",
+              "host": ["{{baseUrl}}"],
+              "path": ["pedidos", "{{idPedidoAvisos}}", "pagos"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "referencia",
+                  "value": "{{referenciaAvisos}}",
+                  "type": "text"
+                },
+                {
+                  "key": "fechaPago",
+                  "value": "{{fechaPagoHoy}}",
+                  "type": "text"
+                },
+                {
+                  "key": "monto",
+                  "value": "2.00",
+                  "type": "text"
+                },
+                {
+                  "key": "comprobante",
+                  "type": "file",
+                  "src": "postman/fixtures/foto-grande.jpg",
+                  "description": "Imagen del comprobante (otra distinta de la carpeta Pagos: el SHA-256 no se puede repetir)."
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: avisos de la administradora con el comprobante por revisar (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const v = pm.response.json();",
+                  "pm.test('forma y totales', function () {",
+                  "    pm.expect(v).to.have.keys('total', 'comprobantesPorRevisar', 'solicitudesPendientes', 'datos');",
+                  "    pm.expect(v.total).to.eql(v.comprobantesPorRevisar + v.solicitudesPendientes);",
+                  "    pm.expect(v.comprobantesPorRevisar).to.be.at.least(1);",
+                  "});",
+                  "pm.test('el comprobante subido aparece con destino al pago', function () {",
+                  "    const id = pm.collectionVariables.get('idPagoAvisos');",
+                  "    const aviso = v.datos.find(function (d) { return d.referenciaId === id; });",
+                  "    pm.expect(aviso.tipo).to.eql('COMPROBANTE_POR_REVISAR');",
+                  "    pm.expect(aviso.mensaje).to.include('subió un abono de $ 2.00');",
+                  "    pm.expect(aviso.destino).to.eql({ tipo: 'PAGO', id: id });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notificaciones?limite=50",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "notificaciones"],
+              "query": [
+                {
+                  "key": "limite",
+                  "value": "50"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: avisos de la administradora con el token del cliente (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 403', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notificaciones",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "notificaciones"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: rechazar el comprobante con motivo (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pagos/{{idPagoAvisos}}/rechazar",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pagos", "{{idPagoAvisos}}", "rechazar"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"[newman] No se lee el número de la transferencia\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: registrar un abono de 3.00 en efectivo (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoAvisos}}/pagos/efectivo",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoAvisos}}", "pagos", "efectivo"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"monto\": \"3.00\",\n  \"fechaPago\": \"{{fechaPagoHoy}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Panel: pasar el pedido a EN_PROCESO con comentario (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pedidos/{{idPedidoAvisos}}/estado",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "pedidos", "{{idPedidoAvisos}}", "estado"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_PROCESO\",\n  \"comentario\": \"Ya empezamos tu piñata\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Avisos del pedido: aceptado, abonos, estado y entrega próxima (200, RF-20)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const avisos = pm.response.json().datos;",
+                  "const de = function (tipo, ref) { return avisos.filter(function (n) { return n.tipo === tipo && n.referenciaId === ref; }); };",
+                  "const pedido = pm.collectionVariables.get('idPedidoAvisos');",
+                  "pm.test('pedido aceptado con el precio acordado', function () {",
+                  "    const a = de('PEDIDO_ACEPTADO', pedido);",
+                  "    pm.expect(a).to.have.lengthOf(1);",
+                  "    pm.expect(a[0].mensaje).to.include('$ 12.40');",
+                  "    pm.expect(a[0].destino).to.eql({ tipo: 'PEDIDO', id: pedido });",
+                  "});",
+                  "pm.test('abono rechazado con el motivo y abono en efectivo confirmado', function () {",
+                  "    const r = de('ABONO_RECHAZADO', pedido);",
+                  "    pm.expect(r).to.have.lengthOf(1);",
+                  "    pm.expect(r[0].mensaje).to.include('$ 2.00');",
+                  "    pm.expect(r[0].mensaje).to.include('Motivo: «[newman] No se lee el número de la transferencia».');",
+                  "    const c = de('ABONO_CONFIRMADO', pedido);",
+                  "    pm.expect(c).to.have.lengthOf(1);",
+                  "    pm.expect(c[0].mensaje).to.eql('Registramos tu abono de $ 3.00 en efectivo. Ya cuenta en el pago de tu pedido.');",
+                  "});",
+                  "pm.test('cambio de estado con el comentario', function () {",
+                  "    const e = de('CAMBIO_ESTADO_PEDIDO', pedido);",
+                  "    pm.expect(e).to.have.lengthOf(1);",
+                  "    pm.expect(e[0].titulo).to.eql('Tu pedido está en proceso');",
+                  "    pm.expect(e[0].mensaje).to.include('Comentario: «Ya empezamos tu piñata».');",
+                  "});",
+                  "pm.test('entrega próxima (mañana) generada al consultar, una sola vez', function () {",
+                  "    const p = de('ENTREGA_PROXIMA', pedido);",
+                  "    pm.expect(p).to.have.lengthOf(1);",
+                  "    pm.expect(p[0].mensaje).to.include('está prevista para mañana');",
+                  "});",
+                  "pm.collectionVariables.set('noLeidasAvisos', pm.response.json().noLeidas);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones?porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones"],
+              "query": [
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Contador otra vez: la entrega próxima no se duplica (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('mismo número de avisos no leídos', function () {",
+                  "    pm.expect(pm.response.json().noLeidas).to.eql(Number(pm.collectionVariables.get('noLeidasAvisos')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones/contador",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones", "contador"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Marcar como leído un aviso ajeno (404, RN-05)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('mensaje en español', function () {",
+                  "    pm.expect(pm.response.json().error.mensaje).to.eql('La notificación no existe.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtroCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones/{{idAvisoCotizacion}}/leida",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones", "{{idAvisoCotizacion}}", "leida"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Marcar como leído con un id inválido (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones/no-es-uuid/leida",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones", "no-es-uuid", "leida"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Marcar como leído mi aviso (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('leída, con fecha, y el contador baja en uno', function () {",
+                  "    const v = pm.response.json();",
+                  "    pm.expect(v.notificacion.id).to.eql(pm.collectionVariables.get('idAvisoCotizacion'));",
+                  "    pm.expect(v.notificacion.leida).to.be.true;",
+                  "    pm.expect(v.notificacion.leidaEn).to.be.a('string');",
+                  "    pm.expect(v.noLeidas).to.eql(Number(pm.collectionVariables.get('noLeidasAvisos')) - 1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones/{{idAvisoCotizacion}}/leida",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones", "{{idAvisoCotizacion}}", "leida"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Solo no leídos: ya no incluye el marcado (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('todos sin leer y sin el aviso marcado', function () {",
+                  "    const datos = pm.response.json().datos;",
+                  "    datos.forEach(function (n) { pm.expect(n.leida).to.be.false; });",
+                  "    pm.expect(datos.map(function (n) { return n.id; })).to.not.include(pm.collectionVariables.get('idAvisoCotizacion'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones?soloNoLeidas=true&porPagina=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones"],
+              "query": [
+                {
+                  "key": "soloNoLeidas",
+                  "value": "true"
+                },
+                {
+                  "key": "porPagina",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Marcar todos como leídos con cuerpo (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones/leidas",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones", "leidas"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"todas\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Marcar todos como leídos (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('marca los que quedaban y deja 0 sin leer', function () {",
+                  "    const v = pm.response.json();",
+                  "    pm.expect(v.marcadas).to.eql(Number(pm.collectionVariables.get('noLeidasAvisos')) - 1);",
+                  "    pm.expect(v.noLeidas).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones/leidas",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones", "leidas"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Contador tras marcar todos (200, 0)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responde 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('0 sin leer', function () {",
+                  "    pm.expect(pm.response.json().noLeidas).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCliente}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notificaciones/contador",
+              "host": ["{{baseUrl}}"],
+              "path": ["notificaciones", "contador"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Errores",
       "description": "Contrato de errores de la API: siempre JSON con `{ error: { codigo, mensaje, detalles? } }` y el código HTTP correcto (RNF-02). Los 401 de autenticación están en la carpeta Autenticación; los 403 por rol llegarán en la subfase 1.2 (RF-02).",
       "item": [
@@ -11601,6 +12831,38 @@
       "key": "anticipoAgendaA",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "fechaInicioAvisos",
+      "value": ""
+    },
+    {
+      "key": "fechaEntregaAvisos",
+      "value": ""
+    },
+    {
+      "key": "idCotizacionAvisos",
+      "value": ""
+    },
+    {
+      "key": "idPedidoAvisos",
+      "value": ""
+    },
+    {
+      "key": "referenciaAvisos",
+      "value": ""
+    },
+    {
+      "key": "idPagoAvisos",
+      "value": ""
+    },
+    {
+      "key": "idAvisoCotizacion",
+      "value": ""
+    },
+    {
+      "key": "noLeidasAvisos",
+      "value": ""
     }
   ]
 }

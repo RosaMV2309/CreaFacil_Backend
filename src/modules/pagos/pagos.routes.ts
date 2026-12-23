@@ -14,6 +14,8 @@ import {
 } from '../../shared/imagenes/procesar-imagen.js';
 import { crearModuloAgenda } from '../agenda/agenda.routes.js';
 import type { ComprobadorAgenda } from '../agenda/agenda.service.js';
+import type { Avisador } from '../notificaciones/avisos.js';
+import { crearAvisadorPrisma } from '../notificaciones/notificaciones.routes.js';
 import type { PrismaClient } from '../../shared/database/prisma.js';
 import { crearAuth } from '../../shared/middlewares/auth.js';
 import { requireRole } from '../../shared/middlewares/require-role.js';
@@ -52,6 +54,8 @@ export interface OpcionesPagos {
   readonly ladoMaximoComprobante: number;
   /** COMPROBANTE_PESO_OBJETIVO_KB: peso objetivo del comprobante guardado, en KB. */
   readonly pesoObjetivoComprobanteKb: number;
+  /** Avisos dentro de la app (6.1, RF-20). Por defecto, los de la misma base de datos. */
+  readonly avisos: Avisador;
 }
 
 export interface ModuloPagos {
@@ -92,6 +96,7 @@ export function crearModuloPagos(
     }),
     // Sin agenda explícita (p. ej. pruebas del grupo /admin), la de la misma base de datos.
     agenda: config.agenda ?? crearModuloAgenda(prisma),
+    avisos: config.avisos ?? crearAvisadorPrisma(prisma),
   });
   return { servicio, tamanoMaximo: config.tamanoMaximo };
 }

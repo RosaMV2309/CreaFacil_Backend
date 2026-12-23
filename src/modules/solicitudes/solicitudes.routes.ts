@@ -14,6 +14,8 @@ import { validate } from '../../shared/middlewares/validate.js';
 import type { ServicioTokens } from '../../shared/security/tokens.js';
 import { crearCotizacionesRepository } from '../cotizaciones/cotizaciones.repository.js';
 import { crearCotizacionesService } from '../cotizaciones/cotizaciones.service.js';
+import type { Avisador } from '../notificaciones/avisos.js';
+import { crearAvisadorPrisma } from '../notificaciones/notificaciones.routes.js';
 import { crearFirmadorEnlaces, crearRecepcionImagenes } from './imagenes-solicitud.js';
 import { crearSolicitudesController } from './solicitudes.controller.js';
 import { crearSolicitudesRepository } from './solicitudes.repository.js';
@@ -39,6 +41,8 @@ export interface OpcionesSolicitudes {
   readonly secreto: string;
   /** CLOUDINARY_URL_FIRMADA_SEGUNDOS: caducidad de los enlaces temporales. */
   readonly caducidadSegundos: number;
+  /** Avisos dentro de la app (6.1, RF-20). Por defecto, los de la misma base de datos. */
+  readonly avisos: Avisador;
 }
 
 /** Módulo de solicitudes ya montado: el servicio y el límite de imágenes de la recepción. */
@@ -81,6 +85,7 @@ export function crearModuloSolicitudes(
     uuid: randomUUID,
     minDias: config.minDias,
     tamanoMaximo: config.tamanoMaximo,
+    avisos: config.avisos ?? crearAvisadorPrisma(prisma),
   });
   return { servicio, maxImagenes: config.maxImagenes, tamanoMaximo: config.tamanoMaximo };
 }

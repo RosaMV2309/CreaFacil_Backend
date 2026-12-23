@@ -39,6 +39,20 @@ export const SOLICITUD_MAX_IMAGENES_POR_DEFECTO = 5;
 /** Agenda (5.1): rango máximo de una consulta, en días (un trimestre largo). */
 export const AGENDA_RANGO_MAX_DIAS_POR_DEFECTO = 93;
 
+/** Avisos (6.1, RF-20): días de antelación del aviso de entrega próxima. */
+export const AVISO_ENTREGA_DIAS_POR_DEFECTO = 2;
+
+/**
+ * AVISO_ENTREGA_DIAS: se avisa de los pedidos activos con la entrega entre hoy y hoy + N días
+ * (0 = solo el mismo día). Entre 0 y 30.
+ */
+const campoAvisoEntregaDias = z.coerce
+  .number({ error: 'AVISO_ENTREGA_DIAS debe ser un número entero de días' })
+  .int('AVISO_ENTREGA_DIAS debe ser un número entero de días')
+  .min(0, 'AVISO_ENTREGA_DIAS no puede ser negativo')
+  .max(30, 'AVISO_ENTREGA_DIAS no puede superar 30')
+  .default(AVISO_ENTREGA_DIAS_POR_DEFECTO);
+
 /** Carpeta local (relativa a la de arranque o absoluta). */
 const carpetaLocal = (nombre: string) =>
   z
@@ -267,6 +281,7 @@ const esquemaEnv = z
       .min(7, 'AGENDA_RANGO_MAX_DIAS debe ser al menos 7')
       .max(366, 'AGENDA_RANGO_MAX_DIAS no puede superar 366')
       .default(AGENDA_RANGO_MAX_DIAS_POR_DEFECTO),
+    AVISO_ENTREGA_DIAS: campoAvisoEntregaDias,
     ...camposAlmacenamiento,
   })
   .superRefine(comprobarAlmacenamiento)
@@ -308,7 +323,14 @@ const esquemaEnvSeed = z.object({
     .default('Administradora'),
 });
 
+/** Variables del script `npm run avisos:entrega-proxima` (no necesita las del servidor). */
+const esquemaEnvAvisos = z.object({
+  DATABASE_URL: urlBaseDatos,
+  AVISO_ENTREGA_DIAS: campoAvisoEntregaDias,
+});
+
 export type Env = z.infer<typeof esquemaEnv>;
+export type EnvAvisos = z.infer<typeof esquemaEnvAvisos>;
 export type EnvSeed = z.infer<typeof esquemaEnvSeed>;
 
 function validar<T extends z.ZodType>(esquema: T, fuente: NodeJS.ProcessEnv): z.infer<T> {
@@ -333,6 +355,10 @@ export function cargarConfigAlmacenamiento(
   fuente: NodeJS.ProcessEnv = process.env,
 ): ConfigAlmacenamientoEnv {
   return validar(esquemaAlmacenamiento, fuente);
+}
+
+export function cargarEnvAvisos(fuente: NodeJS.ProcessEnv = process.env): EnvAvisos {
+  return validar(esquemaEnvAvisos, fuente);
 }
 
 export function cargarEnvSeed(fuente: NodeJS.ProcessEnv = process.env): EnvSeed {

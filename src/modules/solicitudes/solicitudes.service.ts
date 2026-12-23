@@ -15,6 +15,7 @@ import {
 import { calcularPaginacion, type Paginado } from '../../shared/utils/consultas.js';
 import { MENSAJE_NO_DISPONIBLE } from '../catalogo/catalogo.service.js';
 import type { CotizacionesRepository } from '../cotizaciones/cotizaciones.repository.js';
+import { type Avisador, avisoCotizacionDisponible, SIN_AVISOS } from '../notificaciones/avisos.js';
 import {
   aDetalleAdmin,
   aVistaCliente,
@@ -187,6 +188,8 @@ export interface DependenciasSolicitudes {
   readonly procesar?: ProcesadorImagen;
   readonly ahora?: () => Date;
   readonly avisar?: (mensaje: string, error: unknown) => void;
+  /** Avisos dentro de la app (6.1, RF-20). Nunca rompen la operación. */
+  readonly avisos?: Avisador;
 }
 
 const iso = (fecha: Date) => fecha.toISOString();
@@ -301,6 +304,7 @@ export function crearSolicitudesService({
   avisar = (mensaje, error) => {
     console.warn(mensaje, error);
   },
+  avisos = SIN_AVISOS,
 }: DependenciasSolicitudes): SolicitudesService {
   async function enlace(imagen: ImagenGuardada): Promise<ImagenVista> {
     const base = { id: imagen.id, orden: imagen.orden };
@@ -499,7 +503,20 @@ export function crearSolicitudesService({
       if (!aplicado) {
         throw AppError.conflicto(MENSAJE_YA_TIENE_COTIZACION);
       }
-      return aDetalleAdminSolicitud(await obtenerOFallar(id, null));
+      const respondida = await obtenerOFallar(id, null);
+      // RF-20: «cotización disponible» (la respuesta con precio crea una cotización ENVIADA).
+      if (respondida.cotizacion) {
+        await avisos.notificar(
+          avisoCotizacionDisponible({
+            clienteId: respondida.clienteId,
+            cotizacionId: respondida.cotizacion.id,
+            servicio: respondida.cotizacion.servicio.nombre,
+            valorEstimado: respondida.cotizacion.valorEstimado,
+            precioFinal: respondida.cotizacion.precioFinal,
+          }),
+        );
+      }
+      return aDetalleAdminSolicitud(respondida);
     },
 
     leerImagenPrivada: async (imagenId, caduca, firma) => {

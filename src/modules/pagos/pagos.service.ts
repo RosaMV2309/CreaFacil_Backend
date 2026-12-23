@@ -17,6 +17,12 @@ import { calcularPaginacion, type Paginado } from '../../shared/utils/consultas.
 import type { AvisoAgenda } from '../agenda/agenda.calculo.js';
 import type { ComprobadorAgenda } from '../agenda/agenda.service.js';
 import {
+  type Avisador,
+  avisoAbonoConfirmado,
+  avisoAbonoRechazado,
+  SIN_AVISOS,
+} from '../notificaciones/avisos.js';
+import {
   MENSAJE_DEMASIADOS_PIXELES,
   MENSAJE_NO_ES_IMAGEN,
   MENSAJE_NO_SE_PUEDE_LEER,
@@ -334,6 +340,8 @@ export interface DependenciasPagos {
   readonly procesar?: ProcesadorImagen;
   readonly ahora?: () => Date;
   readonly avisar?: (mensaje: string, error: unknown) => void;
+  /** Avisos dentro de la app (6.1, RF-20). Nunca rompen la operación. */
+  readonly avisos?: Avisador;
 }
 
 const errorCampo = (campo: string, mensaje: string) =>
@@ -357,6 +365,7 @@ export function crearPagosService({
     console.warn(mensaje, error);
   },
   agenda,
+  avisos = SIN_AVISOS,
 }: DependenciasPagos): PagosService {
   /** Aviso de agenda del pedido cuyo anticipo se va a confirmar (antes de guardar). */
   async function avisoAlConfirmarAnticipo(pedido: PedidoParaPago): Promise<AvisoAgenda | null> {
@@ -673,6 +682,15 @@ export function crearPagosService({
           ? await errorTopeEnCarrera(pedidoId)
           : await errorDeCarrera(referencia, null);
       }
+      // RF-20: el abono que registra la administradora queda confirmado: se avisa al cliente.
+      await avisos.notificar(
+        avisoAbonoConfirmado({
+          clienteId: pedido.clienteId,
+          pedidoId,
+          monto,
+          registradoPorAdmin: metodo,
+        }),
+      );
       return { ...(await vistaAdmin(await pedidoOFallar(pedidoId, null))), avisoAgenda };
     },
 
@@ -696,6 +714,14 @@ export function crearPagosService({
           `Solo se puede confirmar un pago pendiente de revisión. Este pago está ${NOMBRE_ESTADO_PAGO[actual.estado]}.`,
         );
       }
+      await avisos.notificar(
+        avisoAbonoConfirmado({
+          clienteId: pago.pedido.clienteId,
+          pedidoId: pago.pedidoId,
+          monto: pago.monto,
+          registradoPorAdmin: null,
+        }),
+      );
       return { ...aPagoBandeja(await pagoOFallar(pagoId)), avisoAgenda };
     },
 
@@ -710,6 +736,14 @@ export function crearPagosService({
           `Solo se puede rechazar un pago pendiente de revisión. Este pago está ${NOMBRE_ESTADO_PAGO[actual.estado]}.`,
         );
       }
+      await avisos.notificar(
+        avisoAbonoRechazado({
+          clienteId: pago.pedido.clienteId,
+          pedidoId: pago.pedidoId,
+          monto: pago.monto,
+          motivo,
+        }),
+      );
       return aPagoBandeja(await pagoOFallar(pagoId));
     },
 

@@ -1,6 +1,7 @@
 import { AppError } from '../../shared/errors/index.js';
 import { calcularPaginacion, type Paginado } from '../../shared/utils/consultas.js';
 import { MENSAJE_NO_DISPONIBLE } from '../catalogo/catalogo.service.js';
+import { type Avisador, avisoCotizacionDisponible, SIN_AVISOS } from '../notificaciones/avisos.js';
 import { esCotizable } from '../servicios/receta.js';
 import { calcularCotizacion, type LineaMaterial, type ResultadoCalculo } from './calculo.js';
 import type {
@@ -209,7 +210,11 @@ interface CalculoCompleto {
   readonly configuracion: ConfiguracionVigente;
 }
 
-export function crearCotizacionesService(repositorio: CotizacionesRepository): CotizacionesService {
+export function crearCotizacionesService(
+  repositorio: CotizacionesRepository,
+  /** Avisos dentro de la app (6.1, RF-20). Nunca rompen la operación. */
+  avisos: Avisador = SIN_AVISOS,
+): CotizacionesService {
   /** Lee la receta y la versión vigente y calcula (común a calcular y crear). */
   async function calcularConReceta(datos: DatosCalculo): Promise<CalculoCompleto> {
     const servicio = await repositorio.obtenerServicioParaCotizar(datos.servicioId);
@@ -358,6 +363,16 @@ export function crearCotizacionesService(repositorio: CotizacionesRepository): C
       if (!aplicado) {
         throw AppError.conflicto(mensajeTransicion('enviar', 'pendiente', cotizacion.estado));
       }
+      // RF-20: «cotización disponible» al cliente dueño.
+      await avisos.notificar(
+        avisoCotizacionDisponible({
+          clienteId: cotizacion.clienteId,
+          cotizacionId: cotizacion.id,
+          servicio: cotizacion.servicio.nombre,
+          valorEstimado: cotizacion.valorEstimado,
+          precioFinal: cotizacion.precioFinal,
+        }),
+      );
       return aDetalleAdmin(cotizacion);
     },
   };

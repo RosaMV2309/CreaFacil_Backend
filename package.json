@@ -32,7 +32,8 @@
     "db:seed": "prisma db seed",
     "db:limpiar-pruebas": "tsx scripts/limpiar-datos-prueba.ts",
     "db:depurar-versiones-precios": "tsx scripts/depurar-versiones-precios.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "avisos:entrega-proxima": "tsx scripts/avisos-entrega-proxima.ts"
   },
   "repository": {
     "type": "git",
