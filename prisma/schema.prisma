@@ -67,12 +67,15 @@ enum EstadoPedido {
   CANCELADO
 }
 
-/// RF-20: los cuatro eventos que el DERCAS pide notificar al cliente.
+/// RF-20: eventos que se notifican al cliente (los cuatro del DERCAS y los de los abonos).
 enum TipoNotificacion {
   COTIZACION_DISPONIBLE
   PEDIDO_ACEPTADO
   CAMBIO_ESTADO_PEDIDO
   ENTREGA_PROXIMA
+  /// 6.1: confirmación o rechazo de un abono del cliente (y los que registra la administradora).
+  ABONO_CONFIRMADO
+  ABONO_RECHAZADO
 }
 
 /// Pagos (borrador DERCAS v1.1): tipo de la cuenta bancaria del negocio.
